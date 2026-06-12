@@ -20,7 +20,7 @@ No build step, no dependencies, no package manager. Open `index.html` directly i
 
 Everything lives inside `index.html` in three parts:
 
-1. **CSS** (`<style>`) — dark wood theme, settings modal, online overlay, chat area, landscape layout via media query
+1. **CSS** (`<style>`) — dark wood + brass theme (CSS variables in `:root`), Google Fonts (Cinzel display / Spectral body, falls back to Georgia offline), settings modal, online overlay, chat area, landscape layout via media query
 2. **HTML** (`<body>`) — settings overlay, online lobby overlay, sidebar (HUD/controls/chat), canvas board
 3. **JavaScript** (`<script>`) — game logic, AI, rendering, Firebase online multiplayer
 
@@ -58,6 +58,7 @@ Only dark squares `(row + col) % 2 === 0` ever hold pieces.
 
 Minimax with alpha-beta pruning running inside a Web Worker (blob URL, no separate file).  
 Depth is set by `aiDepth`: 1 (Easy), 3 (Medium), 7 (Strong).  
+Strong uses iterative deepening (depth 3 → 7) with a hard ~2.2 s time budget: an aborted depth is discarded and the previous depth's move is played, so the AI always replies in about 2 seconds regardless of position complexity.  
 Evaluation weights: piece count, king value (9×), center control, advancement, back-row defense.
 
 ### History / undo
@@ -70,11 +71,12 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 - Firebase Realtime Database + anonymous auth. No sign-up required.
 - **Flow:** Player A creates game → gets 4-digit room code → Player B joins with code → game starts.
 - **Firebase paths:**
-  - `/rooms/{code}/moves/` — move objects pushed by each player; opponent listens via `child_added`
+  - `/rooms/{code}/game/id` — current game number (1, 2, 3…); incremented on each rematch
+  - `/rooms/{code}/moves/g{id}/` — move objects for game `{id}`, pushed by each player; opponent listens via `child_added`. Per-game paths mean old moves are never deleted and can never replay into a new game.
   - `/rooms/{code}/messages/` — chat messages (`{role, text, ts}`)
   - `/rooms/{code}/rematch/` — flags set when each player requests rematch
 - **Board orientation:** Black player's canvas is flipped (`translate+scale(-1,-1)`) so their pieces always appear at the bottom. Click coordinates are mirrored accordingly.
-- **Rematch:** roles (White/Black) alternate each rematch so the first-move advantage switches.
+- **Rematch:** when both rematch flags are set, the White player alone atomically bumps `game/id` and clears the flags in one `update()`; both clients react to the id change (`doRematch(newId)`). Roles alternate by game-id parity (odd = original assignment, even = swapped) so the first-move advantage switches.
 - **Chat:** message box appears in sidebar during online games; syncs in real time via Firebase.
 - **Disconnect:** `onDisconnect().update({status:'abandoned'})` handles tab closes.
 
@@ -84,7 +86,7 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 - Mandatory captures (must-capture rule enforced)
 - Multi-jump capture chains (human step-by-step; AI animated)
 - Kings move and capture in all four diagonal directions, any distance (flying kings)
-- Flying kings cannot reverse direction on the same diagonal within a capture chain
+- Captured pieces stay on the board ("dead") until the capture sequence ends: they block every diagonal and can never be jumped a second time. This is what prevents a king from reversing back over a piece it just captured. Dead pieces are only removed from the board when the chain finalizes (`finalizeHumanCapture` / `applyMove`).
 - King promotion with gold flash animation
 - Draw: threefold repetition or 50 half-moves without a capture
 
