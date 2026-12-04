@@ -826,45 +826,39 @@ function declareDraw(reason){
 /* ── AI animation ─────────────────────────────────────────── */
 function buildOrderedPath(fr,fc,move,bd){
   if(move.caps.length===0) return {waypoints:[{r:move.r,c:move.c}],orderedCaps:[]};
-  return reconstructPath(fr,fc,move.r,move.c,[...move.caps],bd.map(r=>r.map(x=>x?{...x}:null)));
+  const path=reconstructPath(fr,fc,move.r,move.c,[...move.caps],bd.map(r=>r.map(x=>x?{...x}:null)));
+  // no continuous route exists only for a corrupt move: show one direct hop rather than nothing
+  return path||{waypoints:[{r:move.r,c:move.c}],orderedCaps:move.caps.slice(0,1)};
 }
+// Finds the real route of a capture: every hop starts on the square the piece just landed
+// on. Captured pieces stay on bd until the end (they block, and are no longer in capsLeft so
+// they cannot be jumped again). Returns null when this branch is a dead end, so the caller
+// tries the next landing square. It used to return a made-up "straight to the end" hop
+// here, which stopped the search at the first landing square and drew impossible routes.
 function reconstructPath(fr,fc,destR,destC,capsLeft,bd){
-  if(capsLeft.length===0) return {waypoints:[],orderedCaps:[]};
-  const p=bd[fr][fc];
+  const p=bd[fr][fc]; if(!p) return null;
   for(const [dr,dc] of ALL_DIRS){
-    if(p&&p.king){
-      let mr=fr+dr,mc=fc+dc;
-      while(mr>=0&&mr<ROWS&&mc>=0&&mc<COLS&&!bd[mr][mc]){mr+=dr;mc+=dc;}
-      if(mr<0||mr>=ROWS||mc<0||mc>=COLS) continue;
-      const mid=bd[mr][mc]; if(!mid||mid.color===p.color) continue;
-      const idx=capsLeft.findIndex(c=>c.r===mr&&c.c===mc); if(idx<0) continue;
-      const thisCap=capsLeft[idx], remaining=capsLeft.filter((_,i)=>i!==idx);
-      let lr=mr+dr,lc=mc+dc;
-      while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
-        if(remaining.length===0&&lr===destR&&lc===destC) return {waypoints:[{r:lr,c:lc}],orderedCaps:[thisCap]};
-        if(remaining.length>0){
-          const bd2=bd.map(r=>r.map(x=>x?{...x}:null));
-          bd2[lr][lc]={...bd2[fr][fc]}; bd2[fr][fc]=null; bd2[mr][mc]=null;
-          const sub=reconstructPath(lr,lc,destR,destC,remaining,bd2);
-          if(sub.waypoints.length>0) return {waypoints:[{r:lr,c:lc},...sub.waypoints],orderedCaps:[thisCap,...sub.orderedCaps]};
-        }
-        lr+=dr; lc+=dc;
+    let mr=fr+dr,mc=fc+dc;
+    if(p.king){ while(mr>=0&&mr<ROWS&&mc>=0&&mc<COLS&&!bd[mr][mc]){mr+=dr;mc+=dc;} }
+    if(mr<0||mr>=ROWS||mc<0||mc>=COLS) continue;
+    const mid=bd[mr][mc]; if(!mid||mid.color===p.color) continue;
+    const idx=capsLeft.findIndex(c=>c.r===mr&&c.c===mc); if(idx<0) continue;
+    const thisCap=capsLeft[idx], remaining=capsLeft.filter((_,i)=>i!==idx);
+    let lr=mr+dr,lc=mc+dc;
+    while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
+      if(remaining.length===0){
+        if(lr===destR&&lc===destC) return {waypoints:[{r:lr,c:lc}],orderedCaps:[thisCap]};
+      } else {
+        const bd2=bd.map(r=>r.map(x=>x?{...x}:null));
+        bd2[lr][lc]={...bd2[fr][fc]}; bd2[fr][fc]=null;
+        const sub=reconstructPath(lr,lc,destR,destC,remaining,bd2);
+        if(sub) return {waypoints:[{r:lr,c:lc},...sub.waypoints],orderedCaps:[thisCap,...sub.orderedCaps]};
       }
-    } else {
-      const mr=fr+dr,mc=fc+dc,lr=fr+2*dr,lc=fc+2*dc;
-      if(lr<0||lr>=ROWS||lc<0||lc>=COLS) continue;
-      const mid=bd[mr][mc]; if(!mid||mid.color===p.color) continue;
-      if(bd[lr][lc]) continue;
-      const idx=capsLeft.findIndex(c=>c.r===mr&&c.c===mc); if(idx<0) continue;
-      const thisCap=capsLeft[idx], remaining=capsLeft.filter((_,i)=>i!==idx);
-      if(remaining.length===0) return {waypoints:[{r:lr,c:lc}],orderedCaps:[thisCap]};
-      const bd2=bd.map(r=>r.map(x=>x?{...x}:null));
-      bd2[lr][lc]={...bd2[fr][fc]}; bd2[fr][fc]=null; bd2[mr][mc]=null;
-      const sub=reconstructPath(lr,lc,destR,destC,remaining,bd2);
-      if(sub.waypoints.length>0) return {waypoints:[{r:lr,c:lc},...sub.waypoints],orderedCaps:[thisCap,...sub.orderedCaps]};
+      if(!p.king) break;            // a man lands exactly one square past the piece
+      lr+=dr; lc+=dc;
     }
   }
-  return {waypoints:[{r:destR,c:destC}],orderedCaps:capsLeft.slice(0,1)};
+  return null;
 }
 
 function startAiAnimation(piece,fr,fc,move,onDone){
