@@ -453,7 +453,7 @@ self.onmessage=function(e){
   if(depth<=3){
     // Medium gets the same hard limit as a safety net for slow phones: if time runs out,
     // the best of the replies already examined is played. Easy is instant and has none.
-    _deadline=depth===3?Date.now()+(timeMs||1100):0;_nodes=0;
+    _deadline=depth===3?Date.now()+(timeMs||2200):0;_nodes=0;
     let best=-Infinity;
     const sm=depth===1?moves.sort(()=>Math.random()-0.5).slice(0,Math.max(1,Math.ceil(moves.length*0.5))):moves;
     try{for(const m of sm){const nb=applyMove(m.fr,m.fc,m.move,board);const sc=minimax(nb,depth,-Infinity,Infinity,false);if(sc>best){best=sc;bestMove=m;}}}catch(err){}
@@ -462,7 +462,7 @@ self.onmessage=function(e){
     // Iterative deepening with a hard time budget: search depth 3 first, then go
     // deeper while time remains. An aborted depth is discarded; the previous
     // depth's move is kept, so a reply always arrives within ~budget ms.
-    const start=Date.now(),budget=timeMs||1100;
+    const start=Date.now(),budget=timeMs||2200;
     _deadline=start+budget;_nodes=0;
     for(let d=3;d<=depth;d++){
       try{
@@ -1022,9 +1022,9 @@ function setupFriendTurn(){
 }
 
 /* ── AI turn ──────────────────────────────────────────────── */
-// The computer's piece starts moving at most AI_PAUSE_MS + AI_THINK_MS (1.5 s) after the
+// The computer's piece starts moving at most AI_PAUSE_MS + AI_THINK_MS (about 3 s) after the
 // human's move: a short pause so the move can be seen, then a hard limit on the search.
-const AI_PAUSE_MS=400, AI_THINK_MS=1100;
+const AI_PAUSE_MS=800, AI_THINK_MS=2200;
 function runAi(){
   if(gameMode!=='ai') return;
   aiThinking=true;
