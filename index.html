@@ -49,7 +49,24 @@ h1 {
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 2px 2px rgba(0,0,0,0.65));
 }
-#hud { display: flex; gap: 22px; margin-bottom: 2px; font-size: 13.5px; color: var(--text); justify-content: center; }
+#hud { display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px; font-size: 13.5px; color: var(--text); align-items: center; }
+.hud-row { display: flex; align-items: center; gap: 10px; }
+.hud-row > span:first-child { min-width: 112px; text-align: right; white-space: nowrap; }
+/* piece tray: one small dot per piece still on the board. Men run from the left; kings are
+   pinned to the right end, so capturing men only shortens the left-hand line. */
+.tray { display: flex; align-items: center; height: 16px; width: 250px; }
+.tray i { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-left: 2px; box-shadow: 1px 1px 2px rgba(0,0,0,0.6); }
+.tray i:first-child { margin-left: 0; }
+.tray .pw { background: radial-gradient(circle at 35% 30%, #fffaf0, #e3d2b0 65%, #b39a70); border: 1px solid #8f7850; }
+.tray .pb { background: radial-gradient(circle at 35% 30%, #6a6058, #221c17 65%, #050403); border: 1px solid #000; }
+.tray .kg { width: 14px; height: 14px; margin-left: 4px; border: 2px solid var(--brass-bright); position: relative; }
+.tray .kg.kf { margin-left: auto; }
+.tray .kg::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--brass); }
+/* narrow phones: the name sits above its line */
+@media (max-width: 430px) {
+  .hud-row { flex-direction: column; gap: 1px; }
+  .hud-row > span:first-child { min-width: 0; text-align: center; }
+}
 #stats { font-size: 11px; color: var(--text-dim); margin-bottom: 5px; letter-spacing: 2px; text-align: center; }
 #status {
   font-size: 13px; min-height: 27px; margin-bottom: 8px; text-align: center;
@@ -221,6 +238,12 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   h1 { font-size: 15px; letter-spacing: 5px; text-indent: 5px; }
   #controls { flex-direction: column; align-items: stretch; }
   #info { max-width: 160px; font-size: 10px; }
+  .hud-row { flex-direction: column; gap: 2px; }
+  .hud-row > span:first-child { min-width: 0; text-align: center; }
+  .tray { width: 166px; height: 12px; }
+  .tray i { width: 5px; height: 5px; }
+  .tray .kg { width: 11px; height: 11px; border-width: 1px; }
+  .tray .kg::after { inset: 2px; }
   #board-wrap { padding: 8px; }
   #board-wrap::after { inset: 4px; }
 }
@@ -325,7 +348,10 @@ button.act:disabled { opacity: 0.3; cursor: default; }
 <!-- ── Main UI ───────────────────────────────────────────── -->
 <div id="sidebar">
   <h1>Checkers</h1>
-  <div id="hud"><span id="sc-w">White (you): 20</span><span id="sc-b">Black (AI): 20</span></div>
+  <div id="hud">
+    <div class="hud-row"><span id="sc-b">Black (AI): 20</span><span class="tray" id="tr-b"></span></div>
+    <div class="hud-row"><span id="sc-w">White (you): 20</span><span class="tray" id="tr-w"></span></div>
+  </div>
   <div id="stats">W <span id="st-w">0</span> &nbsp;·&nbsp; D <span id="st-d">0</span> &nbsp;·&nbsp; L <span id="st-l">0</span></div>
   <div id="status" class="your-turn">Your turn — you are White</div>
   <div id="controls">
@@ -913,7 +939,7 @@ function tickAiAnim(run){
   const from=animCurrentPos||animFrom, to=animPath[animStep];
   slidePiece(animPiece,from.r,from.c,to.r,to.c,AI_SLIDE_MS,run,()=>{
     // landed: the piece it jumped comes off the board now
-    if(animStep<animCaps.length){ animRemovedSoFar.push(animCaps[animStep]); sndCapture(); }
+    if(animStep<animCaps.length){ animRemovedSoFar.push(animCaps[animStep]); sndCapture(); updateHud(); }
     animCurrentPos=to; animStep++; draw();
     setTimeout(()=>tickAiAnim(run),animCaps.length?AI_REST_MS:0);
   });
@@ -1006,7 +1032,7 @@ function doHumanCaptureStep(landing){
     sndCapture();
     // the captured piece stays on midBoardSnap (dead, so it still blocks) until the chain
     // finishes, but draw() stops showing it from now on
-    midRemovedCaps.push({r:landing.capR,c:landing.capC});
+    midRemovedCaps.push({r:landing.capR,c:landing.capC}); updateHud();
     const p={...midBoardSnap[midPiecePos.r][midPiecePos.c]};
     midBoardSnap[midPiecePos.r][midPiecePos.c]=null;
     midBoardSnap[landing.r][landing.c]=p;
@@ -1154,8 +1180,29 @@ function updateHud(){
     wLabel=onlineRole==='w'?'White (you)':'White';
     bLabel=onlineRole==='b'?'Black (you)':'Black';
   }
-  document.getElementById('sc-w').textContent=`${wLabel}: ${countPieces('w',board)}`;
-  document.getElementById('sc-b').textContent=`${bLabel}: ${countPieces('b',board)}`;
+  // Count what the eye sees: a piece jumped earlier in a chain that is still being played
+  // is already off the board on screen, so it is already off the tray too.
+  const gone=new Set();
+  if(animating&&animFrom) for(const c of animRemovedSoFar) gone.add(c.r+','+c.c);
+  if(midCapture) for(const c of midRemovedCaps) gone.add(c.r+','+c.c);
+  const n={w:{m:0,k:0},b:{m:0,k:0}};
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+    const p=board[r]&&board[r][c]; if(!p||gone.has(r+','+c)) continue;
+    if(p.king) n[p.color].k++; else n[p.color].m++;
+  }
+  document.getElementById('sc-w').textContent=`${wLabel}: ${n.w.m+n.w.k}`;
+  document.getElementById('sc-b').textContent=`${bLabel}: ${n.b.m+n.b.k}`;
+  renderTray('tr-w','pw',n.w); renderTray('tr-b','pb',n.b);
+}
+// men first as a stacked line, then (after a gap) one disc with a brass ring per king
+function renderTray(id,cls,cnt){
+  const el=document.getElementById(id); if(!el) return;
+  const key=cnt.m+'/'+cnt.k; if(el.dataset.key===key) return;
+  el.dataset.key=key;
+  let html='';
+  for(let i=0;i<cnt.m;i++) html+='<i class="'+cls+'"></i>';
+  for(let i=0;i<cnt.k;i++) html+='<i class="'+cls+' kg'+(i===0?' kf':'')+'"></i>';
+  el.innerHTML=html;
 }
 
 /* ── Draw canvas ──────────────────────────────────────────── */
