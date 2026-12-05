@@ -58,7 +58,7 @@ Only dark squares `(row + col) % 2 === 0` ever hold pieces.
 
 Minimax with alpha-beta pruning running inside a Web Worker (blob URL, no separate file).  
 Depth is set by `aiDepth`: 1 (Easy), 3 (Medium), 7 (Strong).  
-Strong uses iterative deepening (depth 3 → 7) with a hard ~2.2 s time budget: an aborted depth is discarded and the previous depth's move is played, so the AI always replies in about 2 seconds regardless of position complexity.  
+Strong uses iterative deepening (depth 3 → 7) with a hard 1.1 s time budget (`AI_THINK_MS`): an aborted depth is discarded and the previous depth's move is played. Medium has the same limit as a safety net (it plays the best reply examined so far). With the 0.4 s pause before thinking (`AI_PAUSE_MS`), the computer's piece starts moving at most 1.5 s after the human's move, regardless of position complexity.  
 Evaluation weights: piece count, king value (9×), center control, advancement, back-row defense.
 
 ### History / undo

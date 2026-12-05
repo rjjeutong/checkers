@@ -437,7 +437,7 @@ function evaluate(bd){
 }
 let _depth=3,_deadline=0,_nodes=0;
 function minimax(bd,d,a,b,mx){
-  if(_deadline&&(++_nodes&1023)===0&&Date.now()>_deadline)throw 0;
+  if(_deadline&&(++_nodes&127)===0&&Date.now()>_deadline)throw 0;
   const col=mx?'b':'w',moves=getAllMoves(col,bd);
   if(d===0||moves.length===0)return evaluate(bd);
   if(_depth===1&&d===1){const m=moves[Math.floor(Math.random()*Math.min(moves.length,4))];return evaluate(applyMove(m.fr,m.fc,m.move,bd));}
@@ -451,15 +451,18 @@ self.onmessage=function(e){
   if(moves.length===1){self.postMessage({bestMove:moves[0],reqId});return;}
   let bestMove=null;
   if(depth<=3){
-    _deadline=0;
+    // Medium gets the same hard limit as a safety net for slow phones: if time runs out,
+    // the best of the replies already examined is played. Easy is instant and has none.
+    _deadline=depth===3?Date.now()+(timeMs||1100):0;_nodes=0;
     let best=-Infinity;
     const sm=depth===1?moves.sort(()=>Math.random()-0.5).slice(0,Math.max(1,Math.ceil(moves.length*0.5))):moves;
-    for(const m of sm){const nb=applyMove(m.fr,m.fc,m.move,board);const sc=minimax(nb,depth,-Infinity,Infinity,false);if(sc>best){best=sc;bestMove=m;}}
+    try{for(const m of sm){const nb=applyMove(m.fr,m.fc,m.move,board);const sc=minimax(nb,depth,-Infinity,Infinity,false);if(sc>best){best=sc;bestMove=m;}}}catch(err){}
+    _deadline=0;
   }else{
     // Iterative deepening with a hard time budget: search depth 3 first, then go
     // deeper while time remains. An aborted depth is discarded; the previous
     // depth's move is kept, so a reply always arrives within ~budget ms.
-    const start=Date.now(),budget=timeMs||2200;
+    const start=Date.now(),budget=timeMs||1100;
     _deadline=start+budget;_nodes=0;
     for(let d=3;d<=depth;d++){
       try{
@@ -996,7 +999,7 @@ function finishHumanTurn(){
   if(countPieces(turn,board)===0){ declareWin(justMoved); return; }
 
   if(gameMode==='ai'&&justMoved==='w'){
-    draw(); setStatus('AI is thinking','ai-turn'); startThinking(); setTimeout(runAi,800);
+    draw(); setStatus('AI is thinking','ai-turn'); startThinking(); setTimeout(runAi,AI_PAUSE_MS);
   } else if(gameMode==='online'){
     if(getAllMoves(turn,board).length===0){ declareWin(justMoved); return; }
     setStatus("Opponent's turn",'ai-turn'); greenSquares=[]; draw();
@@ -1019,10 +1022,13 @@ function setupFriendTurn(){
 }
 
 /* ── AI turn ──────────────────────────────────────────────── */
+// The computer's piece starts moving at most AI_PAUSE_MS + AI_THINK_MS (1.5 s) after the
+// human's move: a short pause so the move can be seen, then a hard limit on the search.
+const AI_PAUSE_MS=400, AI_THINK_MS=1100;
 function runAi(){
   if(gameMode!=='ai') return;
   aiThinking=true;
-  aiWorker.postMessage({board:board.map(r=>r.map(x=>x?{...x}:null)),depth:aiDepth,timeMs:2200,reqId:aiReqId});
+  aiWorker.postMessage({board:board.map(r=>r.map(x=>x?{...x}:null)),depth:aiDepth,timeMs:AI_THINK_MS,reqId:aiReqId});
 }
 
 aiWorker.onmessage=function(e){
