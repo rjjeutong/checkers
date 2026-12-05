@@ -87,6 +87,7 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 - Multi-jump capture chains (human step-by-step; AI animated)
 - Kings move and capture in all four diagonal directions, any distance (flying kings)
 - Captured pieces stay on the board ("dead") until the capture sequence ends: they block every diagonal and can never be jumped a second time. This is what prevents a king from reversing back over a piece it just captured. Dead pieces are only removed from the board when the chain finalizes (`finalizeHumanCapture` / `applyMove`).
+- Every move is shown as a glide from square to square (`slidePiece`; `draw()` paints the piece at its in-between position), one jump at a time. A jumped piece disappears from view when the mover lands, for human and computer alike, but stays on the board as a dead piece for the rules until the chain ends. Computer jumps take 0.8 s each (`AI_SLIDE_MS` + `AI_REST_MS`).
 - King promotion with gold flash animation
 - Draw: threefold repetition or 50 half-moves without a capture
 

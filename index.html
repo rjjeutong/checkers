@@ -611,6 +611,9 @@ let onlineRoomListener=null, onlineMoveListener=null;
 let onlineChatRef=null, onlineChatListener=null;
 let animPiece=null, animFrom=null, animPath=[], animCaps=[];
 let animStep=0, animCurrentPos=null, animRemovedSoFar=[], animDone=null;
+// slide = the piece currently gliding between two squares (drawn by draw() at its in-between
+// position); animRun identifies the running animation so a stale timer can never continue it.
+let slide=null, animRun=null;
 let thinkDots=0, thinkTimer=null;
 
 /* ── New game ─────────────────────────────────────────────── */
@@ -864,23 +867,56 @@ function reconstructPath(fr,fc,destR,destC,capsLeft,bd){
   return null;
 }
 
+// A computer or online-opponent jump takes AI_SLIDE_MS gliding + AI_REST_MS resting on the
+// landing square (0.8 s per jump in all, the pace the game always had).
+const AI_SLIDE_MS=400, AI_REST_MS=400;
+const easeSlide=k=>k*k*(3-2*k);
+// Glides `piece` from one square to another, then calls onDone. The piece is never hidden:
+// draw() paints it at its in-between position on every frame. A timer backs up
+// requestAnimationFrame, which does not fire while the page is in the background.
+function slidePiece(piece,fr,fc,tr,tc,dur,run,onDone){
+  slide={piece:{...piece},fr,fc,tr,tc,k:0};
+  const me=slide, t0=performance.now();
+  let finished=false;
+  const finish=()=>{
+    if(finished) return; finished=true;
+    if(slide===me) slide=null;
+    if(!animating||animRun!==run) return;       // New Game / resync cancelled it
+    onDone();
+  };
+  const frame=()=>{
+    if(finished||slide!==me||!animating||animRun!==run) return;
+    const k=Math.min(1,(performance.now()-t0)/dur);
+    me.k=easeSlide(k); draw();
+    if(k>=1) finish(); else requestAnimationFrame(frame);
+  };
+  setTimeout(finish,dur+250);
+  frame();
+}
+function humanSlideMs(fr,fc,tr,tc){ return Math.min(400,170+45*Math.abs(tr-fr)); }
+
 function startAiAnimation(piece,fr,fc,move,onDone){
   const {waypoints,orderedCaps}=buildOrderedPath(fr,fc,move,board);
   animPiece={...piece}; animFrom={r:fr,c:fc};
   animPath=waypoints; animCaps=orderedCaps;
   animRemovedSoFar=[]; animStep=0; animCurrentPos=null; animating=true; animDone=onDone;
-  tickAiAnim();
+  animRun={};
+  tickAiAnim(animRun);
 }
-function tickAiAnim(){
-  if(!animating) return;
-  if(animStep<animPath.length){
-    if(animStep<animCaps.length){ animRemovedSoFar.push(animCaps[animStep]); sndCapture(); }
-    animCurrentPos=animPath[animStep]; animStep++; draw();
-    setTimeout(tickAiAnim,800);
-  } else {
-    animating=false; animCurrentPos=null; animRemovedSoFar=[];
+function tickAiAnim(run){
+  if(!animating||run!==animRun) return;
+  if(animStep>=animPath.length){
+    animating=false; animCurrentPos=null; animRemovedSoFar=[]; animFrom=null;
     if(animDone) animDone();
+    return;
   }
+  const from=animCurrentPos||animFrom, to=animPath[animStep];
+  slidePiece(animPiece,from.r,from.c,to.r,to.c,AI_SLIDE_MS,run,()=>{
+    // landed: the piece it jumped comes off the board now
+    if(animStep<animCaps.length){ animRemovedSoFar.push(animCaps[animStep]); sndCapture(); }
+    animCurrentPos=to; animStep++; draw();
+    setTimeout(()=>tickAiAnim(run),animCaps.length?AI_REST_MS:0);
+  });
 }
 
 /* ── Input handler (click + touch) ───────────────────────── */
@@ -937,14 +973,19 @@ cv.addEventListener('touchstart',e=>{
 
 /* ── Human move commits ───────────────────────────────────── */
 function commitSimpleMove(mv){
-  const old=board.map(r=>r.map(x=>x?{...x}:null));
-  boardHistory.push({bd:old,t:turn}); updateUndo();
-  const fromR=sel.r,fromC=sel.c;
-  board=applyMove(sel.r,sel.c,mv,board);
-  noCaptureHalf++;
-  checkNewKings(old,board); sndMove();
-  if(gameMode==='online') sendOnlineMove(fromR,fromC,mv);
-  resetHumanState(); finishHumanTurn();
+  const fromR=sel.r,fromC=sel.c, piece=board[fromR][fromC];
+  sel=null; highlights=[]; sndMove();
+  animating=true; animRun={};
+  slidePiece(piece,fromR,fromC,mv.r,mv.c,humanSlideMs(fromR,fromC,mv.r,mv.c),animRun,()=>{
+    animating=false;
+    const old=board.map(r=>r.map(x=>x?{...x}:null));
+    boardHistory.push({bd:old,t:turn}); updateUndo();
+    board=applyMove(fromR,fromC,mv,board);
+    noCaptureHalf++;
+    checkNewKings(old,board);
+    if(gameMode==='online') sendOnlineMove(fromR,fromC,mv);
+    resetHumanState(); finishHumanTurn();
+  });
 }
 
 function startHumanCapture(){
@@ -958,16 +999,22 @@ function refreshMidCaptureLands(){
   midMustLands=getSingleCaptures(midPiecePos.r,midPiecePos.c,midBoardSnap,dead);
 }
 function doHumanCaptureStep(landing){
-  sndCapture();
-  // the captured piece stays on midBoardSnap (dead) until the chain finishes
-  midRemovedCaps.push({r:landing.capR,c:landing.capC});
-  const p={...midBoardSnap[midPiecePos.r][midPiecePos.c]};
-  midBoardSnap[midPiecePos.r][midPiecePos.c]=null;
-  midBoardSnap[landing.r][landing.c]=p;
-  midPiecePos={r:landing.r,c:landing.c};
-  refreshMidCaptureLands();
-  if(midMustLands.length===0) finalizeHumanCapture();
-  else draw();
+  const from=midPiecePos;
+  animating=true; animRun={};
+  slidePiece(midBoardSnap[from.r][from.c],from.r,from.c,landing.r,landing.c,humanSlideMs(from.r,from.c,landing.r,landing.c),animRun,()=>{
+    animating=false;
+    sndCapture();
+    // the captured piece stays on midBoardSnap (dead, so it still blocks) until the chain
+    // finishes, but draw() stops showing it from now on
+    midRemovedCaps.push({r:landing.capR,c:landing.capC});
+    const p={...midBoardSnap[midPiecePos.r][midPiecePos.c]};
+    midBoardSnap[midPiecePos.r][midPiecePos.c]=null;
+    midBoardSnap[landing.r][landing.c]=p;
+    midPiecePos={r:landing.r,c:landing.c};
+    refreshMidCaptureLands();
+    if(midMustLands.length===0) finalizeHumanCapture();
+    else draw();
+  });
 }
 function finalizeHumanCapture(){
   const old=board.map(r=>r.map(x=>x?{...x}:null));
@@ -1044,8 +1091,11 @@ aiWorker.onmessage=function(e){
   if(!hadCaps) noCaptureHalf++; else noCaptureHalf=0;
 
   if(!hadCaps){
-    board=applyMove(bestMove.fr,bestMove.fc,bestMove.move,board);
-    checkNewKings(old,board); sndMove(); finishAiTurn();
+    sndMove();
+    startAiAnimation({...board[bestMove.fr][bestMove.fc]},bestMove.fr,bestMove.fc,bestMove.move,()=>{
+      board=applyMove(bestMove.fr,bestMove.fc,bestMove.move,board);
+      checkNewKings(old,board); finishAiTurn();
+    });
   } else {
     const piece={...board[bestMove.fr][bestMove.fc]};
     startAiAnimation(piece,bestMove.fr,bestMove.fc,bestMove.move,()=>{
@@ -1166,7 +1216,8 @@ function draw(){
     ctx.fillRect(sel.c*CS,sel.r*CS,CS,CS);
   }
 
-  const hlSquares=midCapture?midMustLands:highlights;
+  const sl=animating?slide:null;     // a piece gliding right now
+  const hlSquares=sl?[]:(midCapture?midMustLands:highlights);
   for(const h of hlSquares){
     ctx.fillStyle='rgba(26,111,212,0.2)'; ctx.fillRect(h.c*CS,h.r*CS,CS,CS);
     strokeSq(h.r,h.c,'#4a96ff',3);
@@ -1177,11 +1228,15 @@ function draw(){
   }
 
   const skip=new Set();
-  if(animating){
+  if(animating&&animFrom){
     skip.add(`${animFrom.r},${animFrom.c}`);
     for(const cap of animRemovedSoFar) skip.add(`${cap.r},${cap.c}`);
     if(animCurrentPos) skip.add(`${animCurrentPos.r},${animCurrentPos.c}`);
   }
+
+  if(sl) skip.add(`${sl.fr},${sl.fc}`);
+  // pieces already jumped in a human chain are off the board for the eye (square stays red)
+  if(midCapture) for(const cap of midRemovedCaps) skip.add(`${cap.r},${cap.c}`);
 
   const displayBoard=midCapture?midBoardSnap:board;
   for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
@@ -1192,7 +1247,10 @@ function draw(){
     drawPiece(p,c*CS+CS/2,r*CS+CS/2,CS/2-CS*0.09,isSel?'#3a8eff':isMid?'#ffdd44':null);
   }
 
-  if(animating&&animCurrentPos){
+  if(sl){
+    const pr=sl.fr+(sl.tr-sl.fr)*sl.k, pc=sl.fc+(sl.tc-sl.fc)*sl.k;
+    drawPiece(sl.piece,pc*CS+CS/2,pr*CS+CS/2,CS/2-CS*0.09,'#ffdd44');
+  } else if(animating&&animCurrentPos){
     drawPiece(animPiece,animCurrentPos.c*CS+CS/2,animCurrentPos.r*CS+CS/2,CS/2-CS*0.09,'#ffdd44');
   }
   ctx.restore();
@@ -1430,8 +1488,11 @@ function receiveOnlineMove(mv){
   const hadCaps=move.caps.length>0;
   if(!hadCaps) noCaptureHalf++; else noCaptureHalf=0;
   if(!hadCaps){
-    board=applyMove(fr,fc,move,board);
-    checkNewKings(old,board); sndMove(); finishOpponentTurn();
+    sndMove();
+    startAiAnimation({...board[fr][fc]},fr,fc,move,()=>{
+      board=applyMove(fr,fc,move,board);
+      checkNewKings(old,board); finishOpponentTurn();
+    });
   } else {
     const piece={...board[fr][fc]};
     startAiAnimation(piece,fr,fc,move,()=>{
