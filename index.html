@@ -367,7 +367,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
       <button id="chat-send" onclick="sendChatMsg()">Send</button>
     </div>
   </div>
-  <div id="info">Green = playable pieces. Blue = where to land. Tap a different piece to change during captures.</div>
+  <div id="info">Green = pieces you can move. Blue = where to land. When you must capture, tap a blue square.</div>
 </div>
 
 <div id="board-wrap" class="your-turn"><canvas id="c"></canvas></div>
@@ -400,18 +400,25 @@ function getCaptures(r,c,bd,dead=null){
       if(mr<0||mr>=ROWS||mc<0||mc>=COLS)continue;
       const mid=bd[mr][mc];
       if(mid.color===p.color||dead.has(mr+','+mc))continue;
-      const dirCands=[];let anyCont=false;
+      // same rule as the game's getCaptures: of the squares behind one jumped piece, only
+      // those whose continuation captures the most are allowed
+      const lands=[];let best=0;
       let lr=mr+dr,lc=mc+dc;
       while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
         const bd2=bd.map(row=>row.map(x=>x?{...x}:null));
         bd2[lr][lc]={...bd2[r][c]};bd2[r][c]=null;
         const d2=new Set(dead);d2.add(mr+','+mc);
         const further=getCaptures(lr,lc,bd2,d2);
-        if(further.length===0)dirCands.push({stop:true,r:lr,c:lc,caps:[{r:mr,c:mc}]});
-        else{anyCont=true;for(const f of further)dirCands.push({stop:false,r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]});}
+        let n=0;for(const f of further)if(f.caps.length>n)n=f.caps.length;
+        if(n>best)best=n;
+        lands.push({r:lr,c:lc,n,further});
         lr+=dr;lc+=dc;
       }
-      for(const cd of dirCands){if(anyCont&&cd.stop)continue;caps.push({r:cd.r,c:cd.c,caps:cd.caps});}
+      for(const ld of lands){
+        if(ld.n<best)continue;
+        if(ld.further.length===0)caps.push({r:ld.r,c:ld.c,caps:[{r:mr,c:mc}]});
+        else for(const f of ld.further)caps.push({r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]});
+      }
     }
   }else{
     for(const[dr,dc]of ALL_DIRS){
@@ -626,7 +633,7 @@ function checkDraw(){
 let board=[], turn='w', gameOver=false, aiThinking=false, animating=false;
 let aiReqId=0;             // bumped on every New Game so stale worker replies are ignored
 let boardHistory=[];       // each entry: {bd, t}
-let sel=null, highlights=[], greenSquares=[];
+let sel=null, highlights=[], greenSquares=[], capLands=[];
 let midCapture=false, midPiecePos=null, midStartPos=null, midBoardSnap=null, midRemovedCaps=[], midMustLands=[];
 
 /* ── Online state ─────────────────────────────────────────── */
@@ -672,13 +679,14 @@ function stopThinking(){ if(thinkTimer){clearInterval(thinkTimer);thinkTimer=nul
 
 /* ── Green squares ────────────────────────────────────────── */
 function calcGreenSquares(){
-  greenSquares=[];
+  greenSquares=[]; capLands=[];
   if(gameOver||aiThinking||animating||midCapture) return;
   if(gameMode==='ai'&&turn!=='w') return;
   if(gameMode==='online'&&turn!==onlineRole) return;
   const mustList=mustCaptureList(turn,board);
   if(mustList.length>0){
-    for(const m of mustList) greenSquares.push({r:m.r,c:m.c});
+    // forced capture: no green boxes on the pieces, the landing squares show in blue
+    capLands=forcedLandings(mustList,board);
   } else {
     for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
       const p=board[r][c];
@@ -721,19 +729,19 @@ function getSingleCaptures(r,c,bd,dead=null){
       if(mr<0||mr>=ROWS||mc<0||mc>=COLS) continue;
       const mid=bd[mr][mc];
       if(mid.color===p.color||dead.has(`${mr},${mc}`)) continue;
-      const dirLands=[]; let anyCont=false;
+      // only the stopping squares that go on to capture the most (see getCaptures)
+      const dirLands=[]; let best=0;
       let lr=mr+dr,lc=mc+dc;
       while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
         const sim=bd.map(row=>row.map(x=>x?{...x}:null));
         sim[lr][lc]={...sim[r][c]}; sim[r][c]=null;
         const d2=new Set(dead); d2.add(`${mr},${mc}`);
-        const further=getCaptures(lr,lc,sim,d2);
-        const hasCont=further.length>0;
-        if(hasCont) anyCont=true;
-        dirLands.push({r:lr,c:lc,capR:mr,capC:mc,hasCont});
+        let n=0; for(const f of getCaptures(lr,lc,sim,d2)) if(f.caps.length>n) n=f.caps.length;
+        if(n>best) best=n;
+        dirLands.push({r:lr,c:lc,capR:mr,capC:mc,n});
         lr+=dr; lc+=dc;
       }
-      for(const ld of dirLands){ if(anyCont&&!ld.hasCont) continue; caps.push({r:ld.r,c:ld.c,capR:ld.capR,capC:ld.capC}); }
+      for(const ld of dirLands){ if(ld.n<best) continue; caps.push({r:ld.r,c:ld.c,capR:ld.capR,capC:ld.capC}); }
     }
   } else {
     for(const [dr,dc] of ALL_DIRS){
@@ -760,18 +768,26 @@ function getCaptures(r,c,bd,dead=null){
       if(mr<0||mr>=ROWS||mc<0||mc>=COLS) continue;
       const mid=bd[mr][mc];
       if(mid.color===p.color||dead.has(`${mr},${mc}`)) continue;
-      const dirCands=[]; let anyCont=false;
+      // A king that jumps one piece may have several squares to stop on behind it. That is
+      // one route, not a choice: only the squares whose continuation captures the most are
+      // allowed (Robert, 2026-12-10). Which piece or direction to take stays a free choice.
+      const lands=[]; let best=0;
       let lr=mr+dr,lc=mc+dc;
       while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
         const bd2=bd.map(row=>row.map(x=>x?{...x}:null));
         bd2[lr][lc]={...bd2[r][c]}; bd2[r][c]=null;
         const d2=new Set(dead); d2.add(`${mr},${mc}`);
         const further=getCaptures(lr,lc,bd2,d2);
-        if(further.length===0) dirCands.push({stop:true,r:lr,c:lc,caps:[{r:mr,c:mc}]});
-        else { anyCont=true; for(const f of further) dirCands.push({stop:false,r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]}); }
+        let n=0; for(const f of further) if(f.caps.length>n) n=f.caps.length;
+        if(n>best) best=n;
+        lands.push({r:lr,c:lc,n,further});
         lr+=dr; lc+=dc;
       }
-      for(const cd of dirCands){ if(anyCont&&cd.stop) continue; caps.push({r:cd.r,c:cd.c,caps:cd.caps}); }
+      for(const ld of lands){
+        if(ld.n<best) continue;
+        if(ld.further.length===0) caps.push({r:ld.r,c:ld.c,caps:[{r:mr,c:mc}]});
+        else for(const f of ld.further) caps.push({r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]});
+      }
     }
   } else {
     for(const [dr,dc] of ALL_DIRS){
@@ -799,6 +815,12 @@ function mustCaptureList(col,bd){
   return list;
 }
 function hasMustCapture(col,bd){ return mustCaptureList(col,bd).length>0; }
+// First-jump landing squares of every piece that must capture, each tagged with its piece.
+function forcedLandings(mustList,bd){
+  const out=[];
+  for(const m of mustList) for(const l of getSingleCaptures(m.r,m.c,bd)) out.push({...l,fromR:m.r,fromC:m.c});
+  return out;
+}
 
 function applyMove(fr,fc,move,bd){
   const b=bd.map(row=>row.map(x=>x?{...x}:null));
@@ -977,6 +999,17 @@ function handleBoardInput(x,y){
     if(mv){ commitSimpleMove(mv); return; }
   }
 
+  // Forced capture: tapping a blue landing square makes that jump in one tap. If two pieces
+  // could land there, the pieces are boxed in green and the player taps the one to use.
+  if(hasMust){
+    const here=forcedLandings(mustList,board).filter(l=>l.r===r&&l.c===cc);
+    if(here.length===1){
+      sel={r:here[0].fromR,c:here[0].fromC}; startHumanCapture();
+      doHumanCaptureStep(here[0]); return;
+    }
+    if(here.length>1){ greenSquares=here.map(l=>({r:l.fromR,c:l.fromC})); draw(); return; }
+  }
+
   const p=board[r][cc];
   if(p&&p.color===turn){
     if(hasMust&&!mustList.find(m=>m.r===r&&m.c===cc)){ draw(); return; }
@@ -1063,7 +1096,7 @@ function finalizeHumanCapture(){
 function finishHumanTurn(){
   const justMoved=turn;
   turn=justMoved==='w'?'b':'w';
-  greenSquares=[]; updateHud(); setBoardGlow('');
+  greenSquares=[]; capLands=[]; updateHud(); setBoardGlow('');
   recordPos();
 
   const drawReason=checkDraw();
@@ -1075,7 +1108,7 @@ function finishHumanTurn(){
     draw(); setStatus('AI is thinking','ai-turn'); startThinking(); setTimeout(runAi,AI_PAUSE_MS);
   } else if(gameMode==='online'){
     if(getAllMoves(turn,board).length===0){ declareWin(justMoved); return; }
-    setStatus("Opponent's turn",'ai-turn'); greenSquares=[]; draw();
+    setStatus("Opponent's turn",'ai-turn'); greenSquares=[]; capLands=[]; draw();
   } else {
     setupFriendTurn();
   }
@@ -1264,7 +1297,7 @@ function draw(){
   }
 
   const sl=animating?slide:null;     // a piece gliding right now
-  const hlSquares=sl?[]:(midCapture?midMustLands:highlights);
+  const hlSquares=sl?[]:(midCapture?midMustLands:(showGreen&&capLands.length?capLands:highlights));
   for(const h of hlSquares){
     ctx.fillStyle='rgba(26,111,212,0.2)'; ctx.fillRect(h.c*CS,h.r*CS,CS,CS);
     strokeSq(h.r,h.c,'#4a96ff',3);
