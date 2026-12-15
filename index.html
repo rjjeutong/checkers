@@ -1129,7 +1129,15 @@ function calcGreenSquares(){
       const p=board[r][c];
       if(p&&p.color===turn&&getMoves(r,c,board).length>0) greenSquares.push({r,c});
     }
+    autoPick();
   }
+}
+// Only one piece can move: it is picked for the player, so its landing squares show in blue
+// straight away and one tap makes the move (Robert, 2026-12-14).
+function autoPick(){
+  if(sel||capLands.length>0||greenSquares.length!==1) return;
+  const g=greenSquares[0];
+  sel={r:g.r,c:g.c}; highlights=getMoves(g.r,g.c,board);
 }
 
 /* ── Move logic ───────────────────────────────────────────── */
@@ -1455,7 +1463,7 @@ function handleBoardInput(x,y){
     if(hasMust){ startHumanCapture(); } else { highlights=getMoves(r,cc,board); draw(); }
     return;
   }
-  sel=null; highlights=[]; draw();
+  sel=null; highlights=[]; autoPick(); draw();
 }
 
 cv.addEventListener('click',e=>{

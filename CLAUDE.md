@@ -118,6 +118,7 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 - 10×10 International Draughts board
 - Mandatory captures (must-capture rule enforced). The player may choose which piece or direction to capture with; taking the most pieces overall is not required.
 - When a capture is forced, the landing squares show in blue straight away (`capLands`, `forcedLandings`) with no green boxes on the pieces; tapping a blue square makes that jump in one tap. If two pieces can land on the same square, the tap boxes those pieces in green and the player taps one. Robert asked for this on 2026-12-10.
+- When only one piece can move (no capture), it is picked for the player (`autoPick`, called from `calcGreenSquares`): its landing squares show in blue at once and one tap makes the move. Robert asked for this on 2026-12-14.
 - Multi-jump capture chains (human step-by-step; AI animated)
 - Kings move and capture in all four diagonal directions, any distance (flying kings)
 - King stopping square: behind one jumped piece a king may only stop on the squares whose continuation captures the most (ties stay a choice). Two stopping squares on one line are one route, not two (Robert, 2026-12-10). Implemented in `getCaptures` (game and worker copies) and `getSingleCaptures`; `tools/capture-harness.js` checks it against an independent reference (`ruleMissing`, `ruleExtra`, `humanRuleBad` must be 0).
