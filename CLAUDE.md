@@ -57,9 +57,11 @@ Only dark squares `(row + col) % 2 === 0` ever hold pieces.
 ### AI
 
 Minimax with alpha-beta pruning running inside a Web Worker (blob URL, no separate file).  
-Depth is set by `aiDepth`: 1 (Easy), 3 (Medium), 7 (Strong).  
+Level is set by `aiDepth`: 1 (Easy), 3 (Medium), 7 (Strong), 9 (Unreal, the default since 2026-12-14).  
 Strong uses iterative deepening (depth 3 → 7) with a hard 2.2 s time budget (`AI_THINK_MS`): an aborted depth is discarded and the previous depth's move is played. Medium has the same limit as a safety net (it plays the best reply examined so far). With the 0.8 s pause before thinking (`AI_PAUSE_MS`), the computer's piece starts moving at most about 3 s after the human's move, regardless of position complexity. Robert tried a 1.5 s cap on 2026-12-04 and found it too fast; keep these timings.  
-Evaluation weights: piece count, king value (9×), center control, advancement, back-row defense.
+Evaluation weights (Easy / Medium / Strong): piece count, king value (9×), center control, advancement, back-row defense. The back-row term is 1.5 men per piece, so these levels never move their back row and lose their forward men; they are left as they are on purpose (Robert asked for a new top level, not a change to the old ones).
+
+**Unreal** (`depth>=9` in the worker, functions and globals prefixed `u`) is a separate engine in the same worker: flat `Int8Array` board with make/unmake, its own move generator (same rules, including the king stopping rule), iterative deepening with a transposition table, killer and history ordering, and a search that never evaluates while a capture is pending (a forced single jump costs no depth; a position where the opponent threatens a capture is searched one ply further, at most twice per line). It uses the same 2.2 s budget: it stops starting new depths after half the budget and is cut off at the limit, keeping the best move found. `uEval` scores in hundredths of a man: men 100, kings 290, advancement that grows as the board empties, at most 24 points for back-row men, support and balance terms, a bonus for trading when ahead. The main thread also sends it the earlier positions (`hist`, the `posHistory` keys) and `noCap` so it treats a repeated position and the 50-move rule as draws. Tests: `node tools/unreal-check.js index.html` (move generator against the game's own; `diff`, `undoBad`, `hashBad`, `histKeyBad` must be 0) and `node tools/unreal-match.js <new> <old> match|exploit <pairs> <ms> <seed>` (games against the Strong level, or a plain material player against both).
 
 ### History / undo
 
@@ -68,36 +70,71 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 
 ### Online multiplayer (Firebase)
 
-- Firebase Realtime Database + anonymous auth. No sign-up required.
+- Firebase Realtime Database + anonymous auth. No sign-up required. Rules for the shared
+  project live in the Ludo repo (`ludo/database.rules.json`); Checkers rooms only need
+  `auth != null` read/write under `rooms/<code>`.
 - **Flow:** Player A creates game → gets 4-digit room code → Player B joins with code → game starts.
-- **Firebase paths:**
-  - `/rooms/{code}/game/id` — current game number (1, 2, 3…); incremented on each rematch
-  - `/rooms/{code}/moves/g{id}/` — move objects for game `{id}`, pushed by each player; opponent listens via `child_added`. Per-game paths mean old moves are never deleted and can never replay into a new game.
-  - `/rooms/{code}/messages/` — chat messages (`{role, text, ts}`)
-  - `/rooms/{code}/rematch/` — flags set when each player requests rematch
-- **Board orientation:** Black player's canvas is flipped (`translate+scale(-1,-1)`) so their pieces always appear at the bottom. Click coordinates are mirrored accordingly.
-- **Rematch:** when both rematch flags are set, the White player alone atomically bumps `game/id` and clears the flags in one `update()`; both clients react to the id change (`doRematch(newId)`). Roles alternate by game-id parity (odd = original assignment, even = swapped) so the first-move advantage switches.
+  Codes are claimed with a transaction (a live room is never overwritten; an abandoned or
+  day-old one is reused). Joining claims `blackUid` with a transaction so two friends
+  can't both become Black.
+- **Firebase paths** (`/rooms/{code}/…`):
+  - `whiteUid`, `blackUid`, `status` (`waiting` | `playing` | `abandoned`), `createdAt`
+  - `game/id` — current game number (1, 2, 3…); incremented on each rematch
+  - `moves/g{id}/` — move objects `{role, n, fr, fc, tr, tc, caps, ts}` pushed by each player;
+    `n` is the move's index in the game. Per-game paths mean old moves never replay into a new game.
+  - `presence/{w|b}` — `{on, ts}` per *original* seat, flipped to `on:false` by an `onDisconnect`
+    and set back on reconnect (`.info/connected` watcher, `armPresence`).
+  - `rematch/{w|b}` — flags keyed by original seat; `left/{w|b}` — set on a deliberate leave.
+  - `messages/` — chat messages (`{role, text, ts}`, `role` = original seat)
+- **Seats vs colours:** `origRole` is the seat you got when the room was made ('w' host,
+  'b' joiner) and never changes; `onlineRole` is the colour you play in the current game
+  (`roleForGame`: odd ids = original, even ids = swapped). Presence/rematch/chat key by `origRole`.
+- **Disconnects never end a game.** A dropped connection (locked phone, app switch, wifi blip)
+  only flips presence; the other side sees "Opponent reconnecting…" and keeps waiting, and
+  Firebase delivers the missed moves when the player is back. After 90 s the status suggests
+  New Game to leave. Only a deliberate leave (New Game twice, or Cancel in the lobby) marks the
+  room `abandoned` → "Opponent left the game". The lobby survives the host backgrounding the
+  browser to send the code: the joiner gets in and the host's client starts when it reconnects.
+- **Move ordering / resync:** incoming moves are queued (`moveQueue`, `pumpMoves`), never
+  dropped during an animation, de-duplicated by key, and checked against `n`. Any gap, a move
+  arriving on the wrong turn, or an impossible move triggers `resyncFromLog()`, which rebuilds
+  the board from `moves/g{id}` (the source of truth, `rebuildFromMoves`).
+- **Rejoin after a reload:** the room code is kept in `localStorage` (`checkers-room`). On load
+  `checkRejoin()` finds the room, checks the uid is one of its players and, if it's still
+  `waiting`/`playing`, shows a "Rejoin" screen; rejoining rebuilds the board from the move log.
+  Entering your own room's code on the Join screen does the same.
+- **Board orientation:** Black player's canvas is flipped (`translate+scale(-1,-1)`) so their
+  pieces always appear at the bottom. Click coordinates are mirrored accordingly.
+- **Rematch:** when both rematch flags are set, the host (`origRole==='w'`) alone atomically bumps
+  `game/id` and clears the flags in one `update()`; both clients react to the id change
+  (`doRematch(newId)`). Roles alternate by game-id parity so the first-move advantage switches.
 - **Chat:** message box appears in sidebar during online games; syncs in real time via Firebase.
-- **Disconnect:** `onDisconnect().update({status:'abandoned'})` handles tab closes.
+- **Settings:** the mode picked in Settings is `pendingMode` and only becomes `gameMode` on New
+  Game (switching modes mid-game used to corrupt the turn flow). Cancel on the online overlay
+  with no room joined falls back to the last local mode with a fresh board.
 
 ## Rules implemented
 
 - 10×10 International Draughts board
-- Mandatory captures (must-capture rule enforced)
+- Mandatory captures (must-capture rule enforced). The player may choose which piece or direction to capture with; taking the most pieces overall is not required.
+- When a capture is forced, the landing squares show in blue straight away (`capLands`, `forcedLandings`) with no green boxes on the pieces; tapping a blue square makes that jump in one tap. If two pieces can land on the same square, the tap boxes those pieces in green and the player taps one. Robert asked for this on 2026-12-10.
 - Multi-jump capture chains (human step-by-step; AI animated)
 - Kings move and capture in all four diagonal directions, any distance (flying kings)
+- King stopping square: behind one jumped piece a king may only stop on the squares whose continuation captures the most (ties stay a choice). Two stopping squares on one line are one route, not two (Robert, 2026-12-10). Implemented in `getCaptures` (game and worker copies) and `getSingleCaptures`; `tools/capture-harness.js` checks it against an independent reference (`ruleMissing`, `ruleExtra`, `humanRuleBad` must be 0).
 - Captured pieces stay on the board ("dead") until the capture sequence ends: they block every diagonal and can never be jumped a second time. This is what prevents a king from reversing back over a piece it just captured. Dead pieces are only removed from the board when the chain finalizes (`finalizeHumanCapture` / `applyMove`).
 - Every move is shown as a glide from square to square (`slidePiece`; `draw()` paints the piece at its in-between position), one jump at a time. A jumped piece disappears from view when the mover lands, for human and computer alike, but stays on the board as a dead piece for the rules until the chain ends. Computer jumps take 0.8 s each (`AI_SLIDE_MS` + `AI_REST_MS`).
 - King promotion with gold flash animation
 - Piece lines above the board (`renderTray`, called from `updateHud`): one dot per piece still on the board, men from the left, kings pinned to the right end so they never shift when men are captured. A dot goes the moment its piece is jumped. Robert chose separate dots over overlapping discs on 2026-12-04.
 - Draw: threefold repetition or 50 half-moves without a capture
+- Game-over message (`#over` is a dark cover over the whole board, `#over-card` the box in its middle; `showOver` / `hideOver`): when a game ends it says "Game over" with You win / You lost / Draw and a Play again button (Rematch online); "View board" or a tap on the dark cover hides it. `draw()` hides it whenever `gameOver` is false. Robert asked for this on 2026-12-10.
+- Colours alternate between local games (`swapped`): after a finished game the next one has the colours switched, and the side shown as White moves first, so the starter alternates too. Inside the code the bottom player is always `'w'` and the computer always `'b'`; `shownColor` / `shownName` flip only what is painted and named, and `newGame` sets `turn='b'` (the computer opens via `scheduleAi`). New Game pressed mid-game keeps the colours; changing mode resets them. Online games already alternate by game id.
 
 ## Settings (in-game modal)
 
 | Setting | Values | Notes |
 |---|---|---|
-| Difficulty | Easy / Medium / Strong | AI mode only; takes effect next New Game |
-| Sound Effects | On / Off | Immediate |
+| Difficulty | Easy / Medium / Strong / Unreal | AI mode only; takes effect next New Game. Starts on Unreal |
+| Sound Effects | On / Off | Immediate. Starts Off (Robert, 2026-12-14). Settings are not saved between visits |
 | Game Mode | vs Computer / vs Friend / Online | Takes effect next New Game |
 
 ## Roadmap

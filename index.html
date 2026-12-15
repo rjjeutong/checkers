@@ -96,6 +96,32 @@ h1 {
   border: 1px solid rgba(236,210,154,0.33); pointer-events: none;
 }
 #board-wrap.your-turn { animation: pulse-green 1.8s ease-in-out infinite; }
+/* game-over message: a dark cover over the whole board with the result card in the middle */
+#over {
+  position: absolute; inset: 0; z-index: 5; border-radius: 14px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(10,5,2,0.74);
+  animation: over-fade 0.35s ease-out;
+}
+#over-card {
+  width: 80%; max-width: 360px; padding: 22px 18px 16px;
+  text-align: center; border-radius: 12px;
+  border: 1px solid var(--brass-deep);
+  background: linear-gradient(160deg, rgba(48,27,11,0.98), rgba(22,12,5,0.98));
+  box-shadow: 0 18px 44px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,214,150,0.25);
+  animation: over-in 0.35s ease-out;
+}
+@keyframes over-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes over-in { from { transform: translateY(14px); } to { transform: none; } }
+#over-kicker { font-size: 12px; letter-spacing: 0.28em; text-transform: uppercase; color: #c9ad7a; }
+#over-title { font-family: 'Cinzel', Georgia, serif; font-size: 30px; line-height: 1.2; margin: 6px 0 4px; color: #f0dca8; }
+#over.win #over-title  { color: #8fe0a4; }
+#over.lose #over-title { color: #e88080; }
+#over.draw #over-title { color: #e8d860; }
+#over-note { font-size: 13.5px; font-style: italic; color: #c9ad7a; min-height: 1.2em; margin-bottom: 14px; }
+#over button.act { width: 100%; font-size: 16px; }
+#over-kicker { font-size: 15px; font-weight: 600; }
+#over-view { display: inline-block; margin-top: 10px; padding: 8px 10px; font-size: 13px; color: #c9ad7a; background: none; border: 0; text-decoration: underline; cursor: pointer; font-family: inherit; }
 @keyframes pulse-green {
   0%,100% { box-shadow: inset 0 1px 0 rgba(255,214,150,0.22), inset 0 -3px 8px rgba(0,0,0,0.55),
             0 0 0 2px rgba(40,180,80,0.85), 0 0 26px rgba(40,180,80,0.3), 0 22px 50px rgba(0,0,0,0.7); }
@@ -203,6 +229,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
 }
 #ol-code-input:focus { border-color: var(--brass); box-shadow: 0 0 0 3px rgba(201,160,90,0.18); }
 .ol-note { color: var(--text); font-size: 12.5px; margin: 8px 0 16px; line-height: 1.6; }
+.ol-code-small { font-family: 'Cinzel', Georgia, serif; font-size: 26px; letter-spacing: 8px; color: var(--brass); margin: 4px 0 12px; }
 .ol-err  { color: #e88080; font-size: 12px; margin: 8px 0; }
 .ol-btn-row { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
 .ol-spin { color: var(--text); font-size: 13px; margin: 16px 0; }
@@ -260,8 +287,9 @@ button.act:disabled { opacity: 0.3; cursor: default; }
       <span class="set-label">Difficulty</span>
       <div class="opt-row" id="diff-row">
         <button class="opt-btn"        onclick="setLevel(1,this)">Easy</button>
-        <button class="opt-btn active" onclick="setLevel(3,this)">Medium</button>
+        <button class="opt-btn"        onclick="setLevel(3,this)">Medium</button>
         <button class="opt-btn"        onclick="setLevel(7,this)">Strong</button>
+        <button class="opt-btn active" onclick="setLevel(9,this)">Unreal</button>
       </div>
     </div>
 
@@ -270,8 +298,8 @@ button.act:disabled { opacity: 0.3; cursor: default; }
     <div class="set-section">
       <span class="set-label">Sound Effects</span>
       <div class="opt-row">
-        <button class="opt-btn active" id="snd-on"  onclick="setSound(true)">On</button>
-        <button class="opt-btn"        id="snd-off" onclick="setSound(false)">Off</button>
+        <button class="opt-btn"        id="snd-on"  onclick="setSound(true)">On</button>
+        <button class="opt-btn active" id="snd-off" onclick="setSound(false)">Off</button>
       </div>
     </div>
 
@@ -280,13 +308,13 @@ button.act:disabled { opacity: 0.3; cursor: default; }
     <div class="set-section">
       <span class="set-label">Game Mode</span>
       <div class="opt-row" id="mode-row">
-        <button class="opt-btn active" onclick="setMode('ai',this)">
+        <button class="opt-btn active" data-mode="ai" onclick="setMode('ai',this)">
           vs Computer
         </button>
-        <button class="opt-btn" onclick="setMode('friend',this)">
+        <button class="opt-btn" data-mode="friend" onclick="setMode('friend',this)">
           vs Friend<span class="opt-sub">pass &amp; play</span>
         </button>
-        <button class="opt-btn" onclick="setMode('online',this)">
+        <button class="opt-btn" data-mode="online" onclick="setMode('online',this)">
           Online<span class="opt-sub">play a friend</span>
         </button>
       </div>
@@ -310,7 +338,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
         <button class="act" onclick="olShowScreen('join')">Join Game</button>
       </div>
       <div class="ol-btn-row" style="margin-top:8px">
-        <button class="act" onclick="closeOnlineOverlay()">Cancel</button>
+        <button class="act" onclick="leaveOnlineOverlay()">Cancel</button>
       </div>
     </div>
 
@@ -339,7 +367,17 @@ button.act:disabled { opacity: 0.3; cursor: default; }
     <div id="ol-msg" style="display:none">
       <p class="ol-spin" id="ol-msg-text">Connecting…</p>
       <div class="ol-btn-row" id="ol-msg-btn" style="display:none">
-        <button class="act" onclick="closeOnlineOverlay()">OK</button>
+        <button class="act" onclick="olMsgOk()">OK</button>
+      </div>
+    </div>
+
+    <!-- Screen 5: a game from before the page reloaded is still open -->
+    <div id="ol-rejoin" style="display:none">
+      <p class="ol-note">Your online game is still open.</p>
+      <div id="ol-rejoin-code" class="ol-code-small">----</div>
+      <div class="ol-btn-row">
+        <button class="act" onclick="rejoinGame()">Rejoin</button>
+        <button class="act" onclick="forgetRejoin()">Forget it</button>
       </div>
     </div>
   </div>
@@ -357,7 +395,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   <div id="controls">
     <button class="act" onclick="openSettings()">&#9881; Settings</button>
     <button class="act" id="btn-undo" onclick="undoMove()" disabled>Undo</button>
-    <button class="act" onclick="newGame()">New Game</button>
+    <button class="act" id="btn-new" onclick="newGame()">New Game</button>
     <button class="act" id="btn-rematch" onclick="requestRematch()" style="display:none">Rematch</button>
   </div>
   <div id="chat-area">
@@ -370,7 +408,17 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   <div id="info">Green = pieces you can move. Blue = where to land. When you must capture, tap a blue square.</div>
 </div>
 
-<div id="board-wrap" class="your-turn"><canvas id="c"></canvas></div>
+<div id="board-wrap" class="your-turn"><canvas id="c"></canvas>
+  <div id="over" style="display:none" role="dialog" aria-live="polite" onclick="if(event.target===this)hideOver()">
+    <div id="over-card">
+      <div id="over-kicker">Game over</div>
+      <div id="over-title"></div>
+      <div id="over-note"></div>
+      <button class="act" id="over-btn" onclick="overAction()">Play again</button>
+      <button id="over-view" onclick="hideOver()">View board</button>
+    </div>
+  </div>
+</div>
 
 <script>
 /* ── Web Worker ───────────────────────────────────────────── */
@@ -477,11 +525,327 @@ function minimax(bd,d,a,b,mx){
   if(mx){let best=-Infinity;for(const{fr,fc,move}of moves){const nb=applyMove(fr,fc,move,bd);best=Math.max(best,minimax(nb,d-1,a,b,false));a=Math.max(a,best);if(b<=a)break;}return best;}
   else{let best=Infinity;for(const{fr,fc,move}of moves){const nb=applyMove(fr,fc,move,bd);best=Math.min(best,minimax(nb,d-1,a,b,true));b=Math.min(b,best);if(b<=a)break;}return best;}
 }
+/* ---- Unreal level -------------------------------------------------------------------
+   A separate, much faster engine: flat board, make/unmake, iterative deepening with a
+   transposition table, and a search that never stops in the middle of a capture exchange.
+   The rules are exactly those of getCaptures/getMoves above (tools/unreal-check.js compares
+   the two move generators). Black (the computer) is positive and moves down the board. */
+const U_MATE=100000,U_TTN=1<<20,U_TTM=U_TTN-1,U_MAXPLY=240;
+const uB=new Int8Array(100),uDead=new Uint8Array(100),U_NB=new Int8Array(400),U_DARK=[];
+const U_COL=[-4,0,2,4,5,5,4,2,0,-4];
+const uZL=new Int32Array(500),uZH=new Int32Array(500);
+let uSideL=0,uSideH=0,uHL=0,uHH=0,uNodes=0,uDeadline=0,uHist=new Set(),uDepthDone=0;
+let uTL=null,uTH=null,uTS=null,uTM=null,uHh=null,uK1=null,uK2=null,uPL=null,uPH=null,uNoise=null;
+(function(){
+  const dr=[-1,-1,1,1],dc=[-1,1,-1,1];
+  for(let r=0;r<10;r++)for(let c=0;c<10;c++){
+    if((r+c)%2===0)U_DARK.push(r*10+c);
+    for(let d=0;d<4;d++){const nr=r+dr[d],nc=c+dc[d];U_NB[(r*10+c)*4+d]=(nr>=0&&nr<10&&nc>=0&&nc<10)?nr*10+nc:-1;}
+  }
+  let s=88172645;const nx=()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return s|0;};
+  for(let i=0;i<500;i++){uZL[i]=nx();uZH[i]=nx();}
+  uSideL=nx();uSideH=nx();
+})();
+function uAlloc(){
+  if(uTL)return;
+  uTL=new Int32Array(U_TTN);uTH=new Int32Array(U_TTN);uTS=new Int32Array(U_TTN);uTM=new Int32Array(U_TTN);
+  uHh=new Int32Array(10000);uK1=new Int32Array(U_MAXPLY+8);uK2=new Int32Array(U_MAXPLY+8);
+  uPL=new Int32Array(U_MAXPLY+8);uPH=new Int32Array(U_MAXPLY+8);uNoise=new Int8Array(100);
+}
+function uCanCap(sq,p){
+  if(p===1||p===-1){
+    for(let d=0;d<4;d++){
+      const m=U_NB[sq*4+d];if(m<0)continue;
+      const q=uB[m];if(q===0||(q>0)===(p>0))continue;
+      const l=U_NB[m*4+d];if(l>=0&&uB[l]===0)return true;
+    }
+    return false;
+  }
+  for(let d=0;d<4;d++){
+    let m=U_NB[sq*4+d];while(m>=0&&uB[m]===0)m=U_NB[m*4+d];
+    if(m<0||(uB[m]>0)===(p>0))continue;
+    const l=U_NB[m*4+d];if(l>=0&&uB[l]===0)return true;
+  }
+  return false;
+}
+function uHasCap(side){
+  for(let i=0;i<50;i++){
+    const sq=U_DARK[i],p=uB[sq];
+    if(p===0||(p>0)!==(side>0))continue;
+    if(uCanCap(sq,p))return true;
+  }
+  return false;
+}
+// Capture routes for piece p standing on sq (p itself is lifted off the board while it jumps).
+// Jumped pieces stay on the board, marked dead: they block and cannot be jumped twice.
+function uCapFrom(sq,p){
+  const res=[];
+  if(p===2||p===-2){
+    for(let d=0;d<4;d++){
+      let m=U_NB[sq*4+d];while(m>=0&&uB[m]===0)m=U_NB[m*4+d];
+      if(m<0||(uB[m]>0)===(p>0)||uDead[m])continue;
+      let l=U_NB[m*4+d];if(l<0||uB[l]!==0)continue;
+      uDead[m]=1;
+      const lands=[];let best=0;
+      while(l>=0&&uB[l]===0){
+        const further=uCapFrom(l,p);
+        let n=0;for(let k=0;k<further.length;k++)if(further[k].caps.length>n)n=further[k].caps.length;
+        if(n>best)best=n;
+        lands.push({l,n,further});
+        l=U_NB[l*4+d];
+      }
+      uDead[m]=0;
+      // king stopping rule: only the squares whose continuation captures the most
+      for(let j=0;j<lands.length;j++){
+        const ld=lands[j];if(ld.n<best)continue;
+        if(ld.further.length===0)res.push({f:0,t:ld.l,caps:[m]});
+        else for(let k=0;k<ld.further.length;k++){const f=ld.further[k];f.caps.unshift(m);res.push(f);}
+      }
+    }
+  }else{
+    for(let d=0;d<4;d++){
+      const m=U_NB[sq*4+d];if(m<0)continue;
+      const q=uB[m];if(q===0||(q>0)===(p>0)||uDead[m])continue;
+      const l=U_NB[m*4+d];if(l<0||uB[l]!==0)continue;
+      uDead[m]=1;const further=uCapFrom(l,p);uDead[m]=0;
+      if(further.length===0)res.push({f:0,t:l,caps:[m]});
+      else for(let k=0;k<further.length;k++){const f=further[k];f.caps.unshift(m);res.push(f);}
+    }
+  }
+  return res;
+}
+function uGen(side){
+  const caps=[];
+  for(let i=0;i<50;i++){
+    const sq=U_DARK[i],p=uB[sq];
+    if(p===0||(p>0)!==(side>0)||!uCanCap(sq,p))continue;
+    uB[sq]=0;const res=uCapFrom(sq,p);uB[sq]=p;
+    for(let j=0;j<res.length;j++){res[j].f=sq;caps.push(res[j]);}
+  }
+  if(caps.length)return caps;
+  const ms=[];
+  for(let i=0;i<50;i++){
+    const sq=U_DARK[i],p=uB[sq];
+    if(p===0||(p>0)!==(side>0))continue;
+    if(p===1||p===-1){
+      const d0=p>0?2:0;
+      for(let d=d0;d<d0+2;d++){const n=U_NB[sq*4+d];if(n>=0&&uB[n]===0)ms.push({f:sq,t:n,caps:null});}
+    }else{
+      for(let d=0;d<4;d++){let n=U_NB[sq*4+d];while(n>=0&&uB[n]===0){ms.push({f:sq,t:n,caps:null});n=U_NB[n*4+d];}}
+    }
+  }
+  return ms;
+}
+function uMake(m){
+  const p=uB[m.f];m.p=p;m.hl=uHL;m.hh=uHH;
+  let np=p;if(p===1&&m.t>=90)np=2;else if(p===-1&&m.t<10)np=-2;
+  uB[m.f]=0;
+  let i=m.f*5+p+2;uHL^=uZL[i];uHH^=uZH[i];
+  const cs=m.caps;
+  if(cs){
+    const cp=m.cp||(m.cp=[]);
+    for(let k=0;k<cs.length;k++){const c=cs[k],q=uB[c];cp[k]=q;uB[c]=0;i=c*5+q+2;uHL^=uZL[i];uHH^=uZH[i];}
+  }
+  uB[m.t]=np;i=m.t*5+np+2;uHL^=uZL[i];uHH^=uZH[i];
+  uHL^=uSideL;uHH^=uSideH;
+}
+function uUnmake(m){
+  uB[m.t]=0;
+  const cs=m.caps;if(cs)for(let k=0;k<cs.length;k++)uB[cs[k]]=m.cp[k];
+  uB[m.f]=m.p;uHL=m.hl;uHH=m.hh;
+}
+// Score in hundredths of a man, from Black's side. The back row is worth a little while the
+// opponent still has men to crown, never enough to give up a man for (the old levels count
+// 1.5 men per back-row piece, which is why they sit on it and lose their forward pieces).
+function uEval(){
+  let bm=0,bk=0,wm=0,wk=0,pos=0,bl=0,wl=0,bBack=0,wBack=0,bAdv=0,wAdv=0;
+  for(let i=0;i<50;i++){
+    const sq=U_DARK[i],p=uB[sq];if(p===0)continue;
+    const r=(sq/10)|0,c=sq-r*10;
+    if(p===1){
+      bm++;bAdv+=r;if(c<5)bl++;if(r===0)bBack++;
+      pos+=U_COL[c]+uNoise[sq];
+      if(r>0){const a=U_NB[sq*4],b=U_NB[sq*4+1];
+        if((a>=0&&uB[a]>0)||(b>=0&&uB[b]>0))pos+=3;else if(r>=4)pos-=5;}
+    }else if(p===-1){
+      wm++;wAdv+=9-r;if(c<5)wl++;if(r===9)wBack++;
+      pos-=U_COL[c]+uNoise[99-sq];
+      if(r<9){const a=U_NB[sq*4+2],b=U_NB[sq*4+3];
+        if((a>=0&&uB[a]<0)||(b>=0&&uB[b]<0))pos-=3;else if(r<=5)pos+=5;}
+    }else if(p===2){bk++;if(r===c)pos+=10;}
+    else{wk++;if(r===c)pos-=10;}
+  }
+  const men=bm+wm,tot=men+bk+wk;
+  const mat=(bm-wm)*100+(bk-wk)*290;
+  let s=mat+pos+(bAdv-wAdv)*(2+((40-men)>>2));
+  if(wm>0)s+=(bBack<3?bBack:3)*8;
+  if(bm>0)s-=(wBack<3?wBack:3)*8;
+  s-=3*Math.abs(2*bl-bm);s+=3*Math.abs(2*wl-wm);
+  s+=((mat*(40-tot))/120)|0;                    // ahead: trading down is good
+  // a lone king usually holds the draw against two or three pieces
+  if(s>0&&wk>0&&bm+bk<=3)s=(s/3)|0;
+  else if(s<0&&bk>0&&wm+wk<=3)s=(s/3)|0;
+  return s|0;
+}
+function uSearch(depth,alpha,beta,side,ply,nc,qx){
+  if((++uNodes&1023)===0&&Date.now()>uDeadline)throw 1;
+  if(nc>=50)return 0;                           // 50 half-moves without a capture
+  // a position seen before, in this line or earlier in the game, counts as a draw
+  for(let i=ply-2;i>=0&&ply-i<=nc;i-=2)if(uPL[i]===uHL&&uPH[i]===uHH)return 0;
+  if(uHist.size&&uHist.has((uHL>>>0)*2097152+(uHH>>>11)))return 0;
+  if(ply>=U_MAXPLY)return side*uEval();
+  if(depth<=0){
+    // quiet only when nobody can capture: a pending capture is always played out
+    if(!uHasCap(side)){
+      if(qx<2&&uHasCap(-side))qx++;
+      else return side*uEval();
+    }
+  }
+  const idx=uHL&U_TTM;let ttMove=-1;
+  if(uTL[idx]===uHL&&uTH[idx]===uHH){
+    const meta=uTM[idx];ttMove=meta&16383;
+    if(depth>0&&(meta>>16)>=depth){
+      let ts=uTS[idx];const tf=(meta>>14)&3;
+      if(ts>U_MATE-1000)ts-=ply;else if(ts<-U_MATE+1000)ts+=ply;
+      if(tf===1)return ts;
+      if(tf===2&&ts>=beta)return ts;
+      if(tf===3&&ts<=alpha)return ts;
+    }
+  }
+  const moves=uGen(side),n=moves.length;
+  if(n===0)return -U_MATE+ply;                  // no move left: the game is lost
+  const isCap=moves[0].caps!==null;
+  const nd=(isCap&&n===1)?depth:depth-1;        // a forced jump does not use up depth
+  const k1=uK1[ply],k2=uK2[ply];
+  for(let i=0;i<n;i++){
+    const m=moves[i],code=m.f*100+m.t;
+    if(code===ttMove)m.s=1000000000;
+    else if(isCap)m.s=1000000+m.caps.length*1000;
+    else if(code===k1)m.s=900000;
+    else if(code===k2)m.s=800000;
+    else m.s=uHh[code];
+  }
+  let best=-U_MATE*2,bestCode=0,flag=3,a=alpha;
+  for(let i=0;i<n;i++){
+    let bi=i;for(let j=i+1;j<n;j++)if(moves[j].s>moves[bi].s)bi=j;
+    const m=moves[bi];moves[bi]=moves[i];moves[i]=m;
+    uMake(m);uPL[ply+1]=uHL;uPH[ply+1]=uHH;
+    const nnc=isCap?0:nc+1;
+    let sc;
+    if(i===0)sc=-uSearch(nd,-beta,-a,-side,ply+1,nnc,qx);
+    else{
+      sc=-uSearch(nd,-a-1,-a,-side,ply+1,nnc,qx);
+      if(sc>a&&sc<beta)sc=-uSearch(nd,-beta,-a,-side,ply+1,nnc,qx);
+    }
+    uUnmake(m);
+    if(sc>best){
+      best=sc;bestCode=m.f*100+m.t;
+      if(sc>a){
+        a=sc;flag=1;
+        if(a>=beta){
+          flag=2;
+          if(!isCap){
+            if(uK1[ply]!==bestCode){uK2[ply]=uK1[ply];uK1[ply]=bestCode;}
+            if(depth>0)uHh[bestCode]+=depth*depth;
+          }
+          break;
+        }
+      }
+    }
+  }
+  if(depth>0){
+    let ss=best;if(ss>U_MATE-1000)ss+=ply;else if(ss<-U_MATE+1000)ss-=ply;
+    uTL[idx]=uHL;uTH[idx]=uHH;uTS[idx]=ss;uTM[idx]=(depth<<16)|(flag<<14)|bestCode;
+  }
+  return best;
+}
+function uLoad(board){
+  uHL=0;uHH=0;uDead.fill(0);let count=0;
+  for(let r=0;r<10;r++)for(let c=0;c<10;c++){
+    const x=board[r][c],sq=r*10+c;
+    const p=x?(x.color==='b'?1:-1)*(x.king?2:1):0;
+    uB[sq]=p;
+    if(p!==0){count++;const i=sq*5+p+2;uHL^=uZL[i];uHH^=uZH[i];}
+  }
+  return count;
+}
+// hist: the game's earlier positions as boardKey strings (turn letter, then the rows)
+function uReadHist(hist){
+  const set=new Set();
+  for(const h of hist){
+    const key=typeof h==='string'?h:h[0];
+    let l=0,g=0,sq=0;
+    for(let i=1;i<key.length;i++){
+      const ch=key[i];
+      if(ch==='|')continue;
+      if(ch==='.'){sq++;continue;}
+      let p=ch==='b'?1:-1;
+      if(key[i+1]==='K'){p*=2;i++;}
+      const z=sq*5+p+2;l^=uZL[z];g^=uZH[z];sq++;
+    }
+    if(key[0]==='w'){l^=uSideL;g^=uSideH;}
+    set.add((l>>>0)*2097152+(g>>>11));
+  }
+  return set;
+}
+function uThink(board,timeMs,hist,noCap,rootMoves){
+  uAlloc();
+  const count=uLoad(board);
+  if(count>=40){
+    // a new game: forget the last one and vary the style slightly so games differ
+    uTL.fill(0);uTH.fill(0);uTM.fill(0);
+    for(let i=0;i<100;i++)uNoise[i]=Math.floor(Math.random()*5)-2;
+  }
+  uHh.fill(0);uK1.fill(0);uK2.fill(0);
+  uHist=uReadHist(hist);
+  const rootB=uB.slice(),rootL=uHL,rootH=uHH;
+  uPL[0]=uHL;uPH[0]=uHH;
+  const rm=rootMoves.map(m=>({f:m.fr*10+m.fc,t:m.move.r*10+m.move.c,
+    caps:m.move.caps.length?m.move.caps.map(c=>c.r*10+c.c):null,src:m}));
+  const start=Date.now();uDeadline=start+timeMs;uNodes=0;uDepthDone=0;
+  let best=rm[0];
+  for(let d=1;d<=60;d++){
+    let a=-U_MATE*2,cur=null;
+    try{
+      for(let i=0;i<rm.length;i++){
+        const m=rm[i];
+        uMake(m);uPL[1]=uHL;uPH[1]=uHH;
+        const nnc=m.caps?0:noCap+1;
+        let sc;
+        if(i===0)sc=-uSearch(d-1,-U_MATE*2,-a,-1,1,nnc,0);
+        else{
+          sc=-uSearch(d-1,-a-1,-a,-1,1,nnc,0);
+          if(sc>a)sc=-uSearch(d-1,-U_MATE*2,-a,-1,1,nnc,0);
+        }
+        uUnmake(m);
+        if(sc>a){a=sc;cur=m;}
+      }
+    }catch(err){
+      // out of time (or anything unexpected): put the board back and keep what is known.
+      // The best move so far in this depth is safe to play: last depth's choice was searched first.
+      uB.set(rootB);uHL=rootL;uHH=rootH;uDead.fill(0);
+      if(cur)best=cur;
+      break;
+    }
+    if(cur)best=cur;
+    uDepthDone=d;
+    const bi=rm.indexOf(best);
+    if(bi>0){rm.splice(bi,1);rm.unshift(best);}
+    if(a>U_MATE-1000||a<-U_MATE+1000)break;      // a forced win or loss is settled
+    if(Date.now()-start>timeMs*0.5)break;
+  }
+  uDeadline=0;
+  return best.src;
+}
 self.onmessage=function(e){
   const{board,depth,timeMs,reqId}=e.data;_depth=depth;
   const moves=getAllMoves('b',board);
   if(moves.length===0){self.postMessage({noMoves:true,reqId});return;}
   if(moves.length===1){self.postMessage({bestMove:moves[0],reqId});return;}
+  if(depth>=9){
+    self.postMessage({bestMove:uThink(board,timeMs||2200,e.data.hist||[],e.data.noCap||0,moves),reqId});
+    return;
+  }
   let bestMove=null;
   if(depth<=3){
     // Medium gets the same hard limit as a safety net for slow phones: if time runs out,
@@ -522,7 +886,7 @@ const _wURL = URL.createObjectURL(_blob);
 let aiWorker = new Worker(_wURL);
 
 /* ── Sound ────────────────────────────────────────────────── */
-let audioCtx=null, soundEnabled=true;
+let audioCtx=null, soundEnabled=false;   // sound starts off; Settings turns it on
 function _ac(){ if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)(); return audioCtx; }
 function playTone(freq,dur,type='sine',gain=0.25,slide=null){
   if(!soundEnabled)return;
@@ -544,7 +908,10 @@ function sndLose()    { [523,415,330,262].forEach((f,i)=>setTimeout(()=>playTone
 function sndDraw()    { playTone(440,0.5,'sine',0.2,440); setTimeout(()=>playTone(440,0.4,'sine',0.15),200); }
 
 /* ── Settings ─────────────────────────────────────────────── */
-let gameMode='ai', aiDepth=3;
+// gameMode is the mode of the game on the board; pendingMode is what the settings
+// modal shows and is only applied on New Game (switching mode mid-game used to break
+// the turn flow — e.g. picking Online during an AI game left it waiting on nobody).
+let gameMode='ai', pendingMode='ai', lastLocalMode='ai', aiDepth=9;   // 1 Easy, 3 Medium, 7 Strong, 9 Unreal (the default)
 
 function openSettings()  { document.getElementById('settings-overlay').classList.add('open'); }
 function closeSettings() { document.getElementById('settings-overlay').classList.remove('open'); }
@@ -562,12 +929,13 @@ function setLevel(d,btn){
   btn.classList.add('active');
 }
 
-function setMode(mode,btn){
-  gameMode=mode;
-  document.querySelectorAll('#mode-row .opt-btn').forEach(b=>b.classList.remove('active'));
-  btn.classList.add('active');
-  document.getElementById('diff-section').style.display = mode==='ai' ? '' : 'none';
-  updateHud(); updateStats();
+function setMode(mode){
+  pendingMode=mode;
+  syncModeButtons();
+}
+function syncModeButtons(){
+  document.querySelectorAll('#mode-row .opt-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===pendingMode));
+  document.getElementById('diff-section').style.display = pendingMode==='ai' ? '' : 'none';
 }
 
 /* ── Canvas setup ─────────────────────────────────────────── */
@@ -637,29 +1005,98 @@ let sel=null, highlights=[], greenSquares=[], capLands=[];
 let midCapture=false, midPiecePos=null, midStartPos=null, midBoardSnap=null, midRemovedCaps=[], midMustLands=[];
 
 /* ── Online state ─────────────────────────────────────────── */
+// origRole is the seat you were given when the room was made ('w' = host, 'b' = joiner)
+// and never changes; onlineRole is the colour you play in the *current* game — it
+// alternates by game-id parity on each rematch. Presence, rematch flags and chat are
+// keyed by origRole so they stay stable across rematches.
 let onlineRole=null, roomCode=null, myUid=null;
-let currentGameId=0, origRole=null;   // game id increments on each rematch; roles derive from parity
+let currentGameId=0, origRole=null;
+let onlineStage=null;                 // null | 'waiting' (host in lobby) | 'playing'
 let onlineRoomRef=null, onlineMovesRef=null;
 let onlineRoomListener=null, onlineMoveListener=null;
-let onlineChatRef=null, onlineChatListener=null;
+let onlineChatRef=null, onlineChatQuery=null, onlineChatListener=null;
+let roomData=null, oppLeft=false;
+let moveQueue=[], moveCount=0, appliedKeys=new Set(), resyncing=false;
 let animPiece=null, animFrom=null, animPath=[], animCaps=[];
 let animStep=0, animCurrentPos=null, animRemovedSoFar=[], animDone=null;
 // slide = the piece currently gliding between two squares (drawn by draw() at its in-between
 // position); animRun identifies the running animation so a stale timer can never continue it.
 let slide=null, animRun=null;
 let thinkDots=0, thinkTimer=null;
+let leaveArmed=null;
+// Local games alternate colours: in a swapped game the player at the bottom of the screen is
+// shown as Black and the other side (shown as White) moves first. Inside the code the bottom
+// player is always 'w' and the computer always 'b'; only what is painted and who moves first
+// change. The start position is symmetric, so this is exactly a game with colours switched.
+let swapped=false;
+function isSwapped(){ return swapped&&gameMode!=='online'; }
+function shownColor(col){ return isSwapped()?(col==='w'?'b':'w'):col; }
+function shownName(col){ return shownColor(col)==='w'?'White':'Black'; }
+
+/* ── Game-over box ────────────────────────────────────────── */
+function showOver(kind,title){
+  const el=document.getElementById('over'); if(!el) return;
+  el.className=kind;
+  document.getElementById('over-title').textContent=title;
+  let note='', btn='Play again';
+  if(gameMode==='online'){ btn='Rematch'; note='Colours switch in the rematch.'; }
+  else if(gameMode==='ai') note=swapped?'Next game you play White and move first.':'Next game you play Black. The computer moves first.';
+  else note='Next game the colours switch.';
+  document.getElementById('over-note').textContent=note;
+  const b=document.getElementById('over-btn'); b.textContent=btn; b.disabled=false;
+  el.style.display='';
+}
+function hideOver(){ const el=document.getElementById('over'); if(el) el.style.display='none'; }
+function overAction(){
+  if(gameMode==='online'){ hideOver(); requestRematch(); return; }
+  newGame();
+}
+function scheduleAi(){
+  const id=aiReqId;
+  setTimeout(()=>{ if(id===aiReqId&&gameMode==='ai'&&!gameOver&&turn==='b') runAi(); },AI_PAUSE_MS);
+}
 
 /* ── New game ─────────────────────────────────────────────── */
-function newGame(){
-  if(gameMode==='online'){ cleanupOnline(); openOnlineOverlay(); return; }
+function setupBoardFresh(){
   board=Array.from({length:ROWS},()=>Array(COLS).fill(null));
   for(let r=0;r<4;r++)  for(let c=0;c<COLS;c++) if(isDark(r,c)) board[r][c]={color:'b',king:false};
   for(let r=6;r<10;r++) for(let c=0;c<COLS;c++) if(isDark(r,c)) board[r][c]={color:'w',king:false};
   resetHumanState();
-  turn='w'; gameOver=false; aiThinking=false; animating=false; boardHistory=[];
+  turn='w'; gameOver=false; aiThinking=false; animating=false; animDone=null; boardHistory=[];
   posHistory=new Map(); noCaptureHalf=0; kingFlashes=[]; aiReqId++;
+  moveCount=0; appliedKeys=new Set();
   stopThinking();
+}
+
+function newGame(){
+  const btn=document.getElementById('btn-new');
+  // Leaving a live online game ends it for the other player too, so it takes two taps.
+  if(gameMode==='online'&&onlineStage==='playing'&&!gameOver&&!oppLeft){
+    if(!leaveArmed){
+      btn.textContent='Leave game?';
+      leaveArmed=setTimeout(()=>{ leaveArmed=null; btn.textContent='New Game'; },3000);
+      return;
+    }
+  }
+  if(leaveArmed){ clearTimeout(leaveArmed); leaveArmed=null; btn.textContent='New Game'; }
+  if(onlineRoomRef) netLeave();       // tell the room before dropping it
+  cleanupOnline();
+  // a finished game is followed by one with the colours switched; abandoning a game or
+  // changing mode keeps / resets them
+  if(pendingMode!==gameMode) swapped=false;
+  else if(gameOver) swapped=!swapped;
+  gameMode=pendingMode;
+  if(gameMode==='online'){ updateHud(); updateStats(); openOnlineOverlay(); return; }
+  lastLocalMode=gameMode;
+  setupBoardFresh();
+  if(swapped) turn='b';               // the side shown as White always moves first
   calcGreenSquares();
+  if(gameMode==='ai'&&swapped){
+    setStatus('AI is thinking','ai-turn'); setBoardGlow('');
+    updateHud(); updateUndo(); updateStats(); draw();
+    startThinking(); scheduleAi();
+    return;
+  }
   const openMsg = gameMode==='friend' ? "White's turn" : 'Your turn — you are White';
   setStatus(openMsg,'your-turn'); setBoardGlow('your-turn');
   updateHud(); updateUndo(); updateStats(); draw();
@@ -857,14 +1294,15 @@ function declareWin(winner){
     const iWin=winner===onlineRole;
     setStatus(iWin?'You win!':'You lose!',iWin?'game-over':'game-lose');
     if(iWin) sndWin(); else sndLose();
+    showOver(iWin?'win':'lose',iWin?'You win!':'You lost');
     const br=document.getElementById('btn-rematch'); br.style.display=''; br.disabled=false;
   } else if(gameMode==='friend'){
-    const name=winner==='w'?'White':'Black';
+    const name=shownName(winner);
     setStatus(`${name} wins!`, winner==='w'?'game-over':'game-lose');
-    sndWin();
+    sndWin(); showOver('win',`${name} wins!`);
   } else {
-    if(winner==='w'){ wins++; setStatus('You win!','game-over'); sndWin(); }
-    else            { losses++; setStatus('AI wins!','game-lose'); sndLose(); }
+    if(winner==='w'){ wins++; setStatus('You win!','game-over'); sndWin(); showOver('win','You win!'); }
+    else            { losses++; setStatus('AI wins!','game-lose'); sndLose(); showOver('lose','You lost'); }
     updateStats();
   }
   draw();
@@ -874,7 +1312,7 @@ function declareDraw(reason){
   gameOver=true; setBoardGlow('');
   if(gameMode==='ai'){ draws++; updateStats(); }
   if(gameMode==='online'){ const br=document.getElementById('btn-rematch'); br.style.display=''; br.disabled=false; }
-  setStatus(`Draw — ${reason}`,'draw'); sndDraw(); draw();
+  setStatus(`Draw — ${reason}`,'draw'); sndDraw(); showOver('draw','Draw'); draw();
 }
 
 /* ── AI animation ─────────────────────────────────────────── */
@@ -1105,7 +1543,7 @@ function finishHumanTurn(){
   if(countPieces(turn,board)===0){ declareWin(justMoved); return; }
 
   if(gameMode==='ai'&&justMoved==='w'){
-    draw(); setStatus('AI is thinking','ai-turn'); startThinking(); setTimeout(runAi,AI_PAUSE_MS);
+    draw(); setStatus('AI is thinking','ai-turn'); startThinking(); scheduleAi();
   } else if(gameMode==='online'){
     if(getAllMoves(turn,board).length===0){ declareWin(justMoved); return; }
     setStatus("Opponent's turn",'ai-turn'); greenSquares=[]; capLands=[]; draw();
@@ -1120,7 +1558,7 @@ function setupFriendTurn(){
   calcGreenSquares();
   const mustList=mustCaptureList(turn,board);
   const hasMust=mustList.length>0;
-  const label=turn==='w'?'White':'Black';
+  const label=shownName(turn);
   setStatus(`${label}'s turn${hasMust?' — must capture':''}`, 'your-turn');
   setBoardGlow('your-turn');
   if(hasMust&&mustList.length===1){ sel={r:mustList[0].r,c:mustList[0].c}; startHumanCapture(); return; }
@@ -1134,7 +1572,8 @@ const AI_PAUSE_MS=800, AI_THINK_MS=2200;
 function runAi(){
   if(gameMode!=='ai') return;
   aiThinking=true;
-  aiWorker.postMessage({board:board.map(r=>r.map(x=>x?{...x}:null)),depth:aiDepth,timeMs:AI_THINK_MS,reqId:aiReqId});
+  aiWorker.postMessage({board:board.map(r=>r.map(x=>x?{...x}:null)),depth:aiDepth,timeMs:AI_THINK_MS,reqId:aiReqId,
+    hist:aiDepth>=9?[...posHistory.keys()]:null,noCap:noCaptureHalf});
 }
 
 aiWorker.onmessage=function(e){
@@ -1193,7 +1632,7 @@ function undoMove(){
   noCaptureHalf=Math.max(0,noCaptureHalf-2);
   calcGreenSquares();
   const hasMust=hasMustCapture(turn,board);
-  const label=gameMode==='friend'?(turn==='w'?'White':'Black'):'';
+  const label=gameMode==='friend'?shownName(turn):'';
   const prefix=gameMode==='friend'?`${label}'s turn`:'Your turn';
   setStatus(prefix+(hasMust?' — must capture':''),'your-turn');
   setBoardGlow('your-turn'); updateHud(); updateUndo(); draw();
@@ -1204,11 +1643,17 @@ function updateUndo(){
 }
 
 /* ── UI helpers ───────────────────────────────────────────── */
-function setStatus(t,cls){ const el=document.getElementById('status'); el.textContent=t; el.className=cls||''; }
+let lastStatus={t:'',cls:''};
+function setStatus(t,cls){
+  lastStatus={t,cls};
+  const el=document.getElementById('status'); el.textContent=t; el.className=cls||'';
+  // an offline opponent overrides the turn text until they are back
+  if(gameMode==='online'&&!oppOnline&&!gameOver) showPresenceStatus();
+}
 function setBoardGlow(cls){ document.getElementById('board-wrap').className=cls||''; }
 function updateHud(){
-  let wLabel='White', bLabel='Black';
-  if(gameMode==='ai'){ wLabel='White (you)'; bLabel='Black (AI)'; }
+  let wLabel=shownName('w'), bLabel=shownName('b');
+  if(gameMode==='ai'){ wLabel+=' (you)'; bLabel+=' (AI)'; }
   if(gameMode==='online'){
     wLabel=onlineRole==='w'?'White (you)':'White';
     bLabel=onlineRole==='b'?'Black (you)':'Black';
@@ -1225,12 +1670,12 @@ function updateHud(){
   }
   document.getElementById('sc-w').textContent=`${wLabel}: ${n.w.m+n.w.k}`;
   document.getElementById('sc-b').textContent=`${bLabel}: ${n.b.m+n.b.k}`;
-  renderTray('tr-w','pw',n.w); renderTray('tr-b','pb',n.b);
+  renderTray('tr-w',isSwapped()?'pb':'pw',n.w); renderTray('tr-b',isSwapped()?'pw':'pb',n.b);
 }
 // men first as a stacked line, then (after a gap) one disc with a brass ring per king
 function renderTray(id,cls,cnt){
   const el=document.getElementById(id); if(!el) return;
-  const key=cnt.m+'/'+cnt.k; if(el.dataset.key===key) return;
+  const key=cls+cnt.m+'/'+cnt.k; if(el.dataset.key===key) return;
   el.dataset.key=key;
   let html='';
   for(let i=0;i<cnt.m;i++) html+='<i class="'+cls+'"></i>';
@@ -1248,6 +1693,7 @@ function strokeSq(r,c,color,width){
 }
 function draw(){
   if(!CS||board.length===0) return;
+  if(!gameOver) hideOver();            // undo, new game, rematch: the box goes with the result
   ctx.clearRect(0,0,cv.width,cv.height);
   ctx.save();
   if(gameMode==='online'&&onlineRole==='b'){ ctx.translate(cv.width,cv.height); ctx.scale(-1,-1); }
@@ -1337,7 +1783,7 @@ function draw(){
 }
 
 function drawPiece(p,cx,cy,rad,outlineColor){
-  const isW=p.color==='w';
+  const isW=shownColor(p.color)==='w';
   // drop shadow
   ctx.beginPath(); ctx.arc(cx+CS*0.035,cy+CS*0.055,rad,0,Math.PI*2);
   ctx.fillStyle='rgba(0,0,0,0.38)'; ctx.fill();
@@ -1404,8 +1850,8 @@ function drawCrown(cx,cy,s,onWhite){
 // 2. Add a web app → copy the firebaseConfig object
 // 3. Enable Realtime Database (start in test mode, then tighten rules)
 // 4. Enable Authentication → Sign-in method → Anonymous
-// 5. Suggested database rules:
-//    { "rules": { "rooms": { "$c": { ".read":"auth!=null", ".write":"auth!=null" } } } }
+// 5. Database rules: the shared ruleset lives in the Ludo repo (database.rules.json);
+//    Checkers rooms only need { ".read":"auth!=null", ".write":"auth!=null" } under rooms/$code.
 const FIREBASE_CONFIG = {
   apiKey:            "AIzaSyDpS2_uKDB0XGqw25hH1fiKG5YM7X2AIS0",
   authDomain:        "checkers-online-351e3.firebaseapp.com",
@@ -1419,6 +1865,7 @@ const FIREBASE_CONFIG = {
 let _fbApp=null, _fbDb=null, _fbAuth=null;
 function initFirebase(){
   if(_fbApp) return true;
+  if(typeof firebase==='undefined'){ olShowMsg('Could not reach the game server. Check your connection and try again.',true); return false; }
   if(FIREBASE_CONFIG.apiKey==='REPLACE_ME'){
     olShowMsg('Firebase is not configured yet.\nSee the FIREBASE_CONFIG comment in index.html.',true);
     return false;
@@ -1436,17 +1883,47 @@ async function _signIn(){
   const r=await _fbAuth.signInAnonymously();
   myUid=r.user.uid; return myUid;
 }
+const TS=()=>firebase.database.ServerValue.TIMESTAMP;
+const ROOM_TTL_MS=24*3600*1000;      // a room this old can be overwritten by a new one
+
+/* The room you are in is remembered on this device so a page reload (iOS drops
+   background tabs all the time) can offer to rejoin instead of losing the game. */
+const ROOM_STORE='checkers-room';
+function rememberRoom(code){ try{ localStorage.setItem(ROOM_STORE,JSON.stringify({code,ts:Date.now()})); }catch(e){} }
+function forgetRoom(){ try{ localStorage.removeItem(ROOM_STORE); }catch(e){} }
+function storedRoom(){
+  try{ const d=JSON.parse(localStorage.getItem(ROOM_STORE)||'null'); if(d&&d.code&&Date.now()-d.ts<ROOM_TTL_MS) return d; }catch(e){}
+  return null;
+}
 
 /* Overlay helpers */
 function openOnlineOverlay(){ olShowScreen('pick'); document.getElementById('online-overlay').classList.add('open'); }
 function closeOnlineOverlay(){ document.getElementById('online-overlay').classList.remove('open'); }
 function olShowScreen(name){
-  ['pick','join','waiting','msg'].forEach(s=>document.getElementById('ol-'+s).style.display=s===name?'':'none');
+  ['pick','join','waiting','msg','rejoin'].forEach(s=>document.getElementById('ol-'+s).style.display=s===name?'':'none');
 }
 function olShowMsg(txt,showOk=false){
   olShowScreen('msg');
   document.getElementById('ol-msg-text').textContent=txt;
   document.getElementById('ol-msg-btn').style.display=showOk?'':'none';
+}
+function showWaiting(code){
+  document.getElementById('ol-code-display').textContent=code;
+  olShowScreen('waiting');
+  document.getElementById('online-overlay').classList.add('open');
+}
+
+const mySlot=()=>origRole, oppSlot=()=>origRole==='w'?'b':'w';
+// Roles alternate each game: odd ids use the original assignment, even ids swap.
+const roleForGame=(orig,id)=>(id%2===1)?orig:(orig==='w'?'b':'w');
+
+function enterRoom(ref,code,orig,gameId){
+  onlineRoomRef=ref; roomCode=code; origRole=orig; currentGameId=gameId;
+  onlineRole=roleForGame(orig,gameId);
+  oppLeft=false; oppOnline=true; roomData=null;
+  gameMode='online'; pendingMode='online'; syncModeButtons();
+  rememberRoom(code);
+  armPresence();
 }
 
 async function onlineCreate(){
@@ -1454,19 +1931,24 @@ async function onlineCreate(){
   olShowMsg('Creating room…');
   try{
     const uid=await _signIn();
-    const code=String(Math.floor(1000+Math.random()*9000));
-    roomCode=code; onlineRole='w';
-    const ref=_fbDb.ref('rooms/'+code);
-    await ref.set({whiteUid:uid,blackUid:null,status:'waiting',createdAt:Date.now(),game:{id:1}});
-    onlineRoomRef=ref;
-    ref.onDisconnect().update({status:'abandoned'});
-    document.getElementById('ol-code-display').textContent=code;
-    olShowScreen('waiting');
-    onlineRoomListener=ref.on('value',snap=>{
-      const d=snap.val(); if(!d) return;
-      if(d.status==='playing'&&d.blackUid){ ref.off('value',onlineRoomListener); onlineRoomListener=null; startOnlineGame(); }
-      if(d.status==='abandoned'&&gameOver===false&&onlineRole!==null){ onlineDisconnected(); }
-    });
+    const data={whiteUid:uid,blackUid:null,status:'waiting',createdAt:Date.now(),game:{id:1}};
+    // pick the code atomically: never overwrite a room that is still in use
+    let code=null, ref=null;
+    for(let tries=0;tries<8&&code==null;tries++){
+      const c=String(Math.floor(1000+Math.random()*9000));
+      ref=_fbDb.ref('rooms/'+c);
+      const res=await ref.transaction(cur=>{
+        if(cur===null) return data;
+        if(cur.status==='abandoned'||!cur.createdAt||Date.now()-cur.createdAt>ROOM_TTL_MS) return data;
+        return undefined;
+      });
+      if(res.committed) code=c;
+    }
+    if(code==null){ olShowMsg('Could not get a free room code — please try again.',true); return; }
+    enterRoom(ref,code,'w',1);
+    onlineStage='waiting';
+    attachRoomListener();
+    showWaiting(code);
   }catch(e){ olShowMsg('Error: '+e.message,true); }
 }
 
@@ -1479,91 +1961,214 @@ async function onlineJoin(){
   try{
     const uid=await _signIn();
     const ref=_fbDb.ref('rooms/'+code);
-    const snap=await ref.once('value');
-    const d=snap.val();
-    if(!d||d.status!=='waiting'){ olShowMsg('Room not found or already started.',true); return; }
-    roomCode=code; onlineRole='b';
-    onlineRoomRef=ref;
-    ref.onDisconnect().update({status:'abandoned'});
-    await ref.update({blackUid:uid,status:'playing'});
-    startOnlineGame();
+    const d=(await ref.once('value')).val();
+    if(!d||d.status==='abandoned'){ olShowMsg('Room not found or already closed.',true); return; }
+    if(d.whiteUid===uid||d.blackUid===uid){       // it is my own room — go back in
+      enterRoom(ref,code,d.whiteUid===uid?'w':'b',(d.game&&d.game.id)||1);
+      if(d.status==='waiting'&&origRole==='w'){ onlineStage='waiting'; attachRoomListener(); showWaiting(code); }
+      else startOnlineGame(true);
+      return;
+    }
+    if(d.status!=='waiting'||d.blackUid){ olShowMsg('That room already has two players.',true); return; }
+    // claim the Black seat atomically — two friends joining at once used to both get it
+    const res=await ref.child('blackUid').transaction(cur=>(cur===null||cur===uid)?uid:undefined);
+    if(!res.committed||res.snapshot.val()!==uid){ olShowMsg('That room already has two players.',true); return; }
+    await ref.update({status:'playing'});
+    enterRoom(ref,code,'b',1);
+    startOnlineGame(false);
   }catch(e){ olShowMsg('Error: '+e.message,true); }
 }
 
-function cancelOnline(){
-  if(onlineRoomRef) onlineRoomRef.update({status:'abandoned'});
-  cleanupOnline(); closeOnlineOverlay();
+function cancelOnline(){            // host gives up waiting in the lobby
+  if(onlineRoomRef) netLeave();
+  cleanupOnline(); leaveOnlineOverlay();
+}
+// Cancel on the pick screen (or OK on an error) with no room joined: go back to the
+// last local mode with a fresh board instead of leaving a dead "online" board behind.
+function leaveOnlineOverlay(){
+  closeOnlineOverlay();
+  if(onlineStage) return;
+  if(gameMode==='online'){ pendingMode=lastLocalMode; syncModeButtons(); newGame(); }
+}
+function olMsgOk(){ if(onlineStage) closeOnlineOverlay(); else olShowScreen('pick'); }
+
+/* ── Rejoin after a reload ────────────────────────────────── */
+let rejoinData=null;
+async function checkRejoin(){
+  const st=storedRoom(); if(!st) return;
+  if(typeof firebase==='undefined'||!initFirebase()) return;
+  try{
+    const uid=await _signIn();
+    const ref=_fbDb.ref('rooms/'+st.code);
+    const d=(await ref.once('value')).val();
+    if(!d||d.status==='abandoned'||(d.whiteUid!==uid&&d.blackUid!==uid)){ forgetRoom(); return; }
+    rejoinData={ref,code:st.code,d,uid};
+    document.getElementById('ol-rejoin-code').textContent=st.code;
+    olShowScreen('rejoin'); document.getElementById('online-overlay').classList.add('open');
+  }catch(e){ /* offline right now — nothing to offer */ }
+}
+function rejoinGame(){
+  if(!rejoinData) return;
+  const {ref,code,d,uid}=rejoinData; rejoinData=null;
+  cleanupOnline();
+  enterRoom(ref,code,d.whiteUid===uid?'w':'b',(d.game&&d.game.id)||1);
+  if(d.status==='waiting'&&origRole==='w'){ onlineStage='waiting'; attachRoomListener(); showWaiting(code); return; }
+  if(d.status==='waiting'){ forgetRoom(); cleanupOnline(); olShowMsg('That room has not started yet.',true); return; }
+  startOnlineGame(true);
+}
+function forgetRejoin(){ rejoinData=null; forgetRoom(); closeOnlineOverlay(); }
+
+/* ── Presence ─────────────────────────────────────────────── */
+// A dropped connection (locked phone, switching apps, a wifi blip) no longer ends the
+// game. Each player keeps presence/<slot> = {on, ts} with an onDisconnect that flips it
+// to off; the other side shows "reconnecting…" and keeps waiting for moves, which
+// Firebase delivers as soon as the connection is back. Only a deliberate leave
+// (New Game / Cancel) marks the room abandoned.
+let connRef=null, connListener=null, oppOnline=true, oppOfflineSince=0, oppGraceTimer=null;
+const PRESENCE_GRACE_MS=90000;
+function armPresence(){
+  disarmPresence();
+  connRef=_fbDb.ref('.info/connected');
+  connListener=connRef.on('value',s=>{
+    if(s.val()!==true||!onlineRoomRef||!origRole) return;
+    const pr=onlineRoomRef.child('presence/'+origRole);
+    pr.onDisconnect().set({on:false,ts:TS()}).then(()=>pr.set({on:true,ts:TS()})).catch(()=>{});
+  });
+}
+function disarmPresence(){
+  if(connRef&&connListener) connRef.off('value',connListener);
+  connRef=null; connListener=null;
+  if(oppGraceTimer){ clearTimeout(oppGraceTimer); oppGraceTimer=null; }
+}
+function updateOppPresence(d){
+  if(onlineStage!=='playing') return;
+  const p=d.presence&&d.presence[oppSlot()];
+  const on=!p||p.on!==false;          // no presence yet (older client) → assume present
+  if(on===oppOnline) return;
+  oppOnline=on;
+  if(!on){
+    oppOfflineSince=Date.now();
+    showPresenceStatus();
+    oppGraceTimer=setTimeout(showPresenceStatus,PRESENCE_GRACE_MS+200);
+  } else {
+    if(oppGraceTimer){ clearTimeout(oppGraceTimer); oppGraceTimer=null; }
+    setStatus(lastStatus.t,lastStatus.cls);
+  }
+}
+function showPresenceStatus(){
+  if(oppOnline||gameOver||onlineStage!=='playing') return;
+  const long=Date.now()-oppOfflineSince>=PRESENCE_GRACE_MS;
+  const el=document.getElementById('status');
+  el.textContent=long?'Opponent has been away a while — keep waiting, or press New Game to leave':'Opponent reconnecting…';
+  el.className='ai-turn';
 }
 
-function startOnlineGame(){
-  closeOnlineOverlay();
-  origRole=onlineRole; currentGameId=1;
-  board=Array.from({length:ROWS},()=>Array(COLS).fill(null));
-  for(let r=0;r<4;r++) for(let c=0;c<COLS;c++) if(isDark(r,c)) board[r][c]={color:'b',king:false};
-  for(let r=6;r<10;r++) for(let c=0;c<COLS;c++) if(isDark(r,c)) board[r][c]={color:'w',king:false};
-  resetHumanState();
-  turn='w'; gameOver=false; aiThinking=false; animating=false; boardHistory=[];
-  posHistory=new Map(); noCaptureHalf=0; kingFlashes=[]; stopThinking();
-
-  if(onlineRoomRef&&onlineRoomListener){ onlineRoomRef.off('value',onlineRoomListener); }
+/* ── Room listener (lobby + game) ─────────────────────────── */
+function attachRoomListener(){
+  if(onlineRoomRef&&onlineRoomListener) onlineRoomRef.off('value',onlineRoomListener);
   onlineRoomListener=onlineRoomRef.on('value',snap=>{
-    const d=snap.val(); if(!d) return;
-    if(d.status==='abandoned'&&!gameOver&&onlineRole!==null){ onlineDisconnected(); return; }
-    const opp=onlineRole==='w'?'b':'w';
-    if(gameOver&&d.rematch&&d.rematch[opp]&&!(d.rematch&&d.rematch[onlineRole])){
-      setStatus('Opponent wants a rematch — click Rematch to accept','your-turn');
+    const d=snap.val();
+    if(!d){ opponentLeft(); return; }
+    roomData=d;
+    if(d.status==='abandoned'){ opponentLeft(); return; }
+    if(onlineStage==='waiting'){
+      if(d.status==='playing'&&d.blackUid) startOnlineGame(false);
+      return;
+    }
+    if(onlineStage!=='playing') return;
+    updateOppPresence(d);
+    const rm=d.rematch||{};
+    if(gameOver&&rm[oppSlot()]&&!rm[mySlot()]){
+      setStatus('Opponent wants a rematch — press Rematch to accept','your-turn');
       const br=document.getElementById('btn-rematch'); br.style.display=''; br.disabled=false;
     }
-    // Both want a rematch: White alone bumps the game id and clears the flags in one
+    // Both want a rematch: the host alone bumps the game id and clears the flags in one
     // atomic write; each client then starts the new game off the id change below.
-    if(d.rematch&&d.rematch.w&&d.rematch.b&&onlineRole==='w'){
+    if(rm.w&&rm.b&&origRole==='w'&&d.game&&d.game.id===currentGameId){
       onlineRoomRef.update({'game/id':currentGameId+1,rematch:null});
     }
     if(d.game&&d.game.id>currentGameId) doRematch(d.game.id);
   });
-
-  attachMoveListener();
-
-  if(onlineChatRef&&onlineChatListener){ onlineChatRef.off('child_added',onlineChatListener); }
-  onlineChatRef=onlineRoomRef.child('messages');
-  document.getElementById('chat-msgs').innerHTML='';
-  document.getElementById('chat-area').style.display='block';
-  onlineChatListener=onlineChatRef.on('child_added',snap=>{
-    const m=snap.val(); appendChatMsg(m.role===onlineRole,m.text);
-  });
-
-  calcGreenSquares(); updateHud(); updateUndo(); updateStats();
-  const myTurn=onlineRole==='w';
-  const myColor=onlineRole==='w'?'White':'Black';
-  setStatus(myTurn?`Your turn — you are ${myColor}`:`Opponent's turn — you are ${myColor}`,
-            myTurn?'your-turn':'ai-turn');
-  setBoardGlow(myTurn?'your-turn':''); draw();
 }
 
+function startOnlineGame(resume){
+  closeOnlineOverlay();
+  onlineStage='playing';
+  setupBoardFresh(); moveQueue=[];
+  gameMode='online'; pendingMode='online'; syncModeButtons();
+  document.getElementById('btn-rematch').style.display='none';
+  if(!onlineRoomListener) attachRoomListener();
+  attachChat();
+  updateHud(); updateUndo(); updateStats();
+  if(resume){ setStatus('Catching up…','ai-turn'); draw(); resyncFromLog(); return; }
+  attachMoveListener();
+  calcGreenSquares(); showTurnStatus(); draw();
+}
+
+function doRematch(newId){
+  currentGameId=newId;
+  onlineRole=roleForGame(origRole,newId);
+  document.getElementById('btn-rematch').style.display='none';
+  setupBoardFresh(); moveQueue=[];
+  attachMoveListener();
+  calcGreenSquares(); updateHud(); updateUndo(); updateStats();
+  showTurnStatus(); draw();
+}
+
+function showTurnStatus(){
+  if(gameOver) return;
+  const myTurn=turn===onlineRole;
+  const myColor=onlineRole==='w'?'White':'Black';
+  const hasMust=myTurn&&mustCaptureList(turn,board).length>0;
+  setStatus(myTurn?`Your turn — you are ${myColor}${hasMust?' — must capture':''}`:`Opponent's turn — you are ${myColor}`,
+            myTurn?'your-turn':'ai-turn');
+  setBoardGlow(myTurn?'your-turn':'');
+}
+
+/* ── Moves: send / receive / resync ───────────────────────── */
+// Every move carries n = its index in the game. Moves are applied strictly in order and
+// de-duplicated by key, so a reconnect can never replay or skip one; if a gap shows up
+// anyway the whole game is rebuilt from the move log (the source of truth).
 function attachMoveListener(){
-  if(onlineMovesRef&&onlineMoveListener){ onlineMovesRef.off('child_added',onlineMoveListener); }
+  if(onlineMovesRef&&onlineMoveListener) onlineMovesRef.off('child_added',onlineMoveListener);
   onlineMovesRef=onlineRoomRef.child('moves/g'+currentGameId);
   onlineMoveListener=onlineMovesRef.on('child_added',snap=>{
-    const mv=snap.val();
-    if(mv.role===onlineRole) return;
-    receiveOnlineMove(mv);
+    const mv=snap.val(); if(!mv||typeof mv!=='object') return;
+    mv.k=snap.key;
+    if(mv.role===onlineRole||appliedKeys.has(mv.k)) return;
+    moveQueue.push(mv); pumpMoves();
   });
 }
 
 function sendOnlineMove(fr,fc,move){
   if(!onlineMovesRef) return;
-  onlineMovesRef.push({
-    role:onlineRole, fr, fc,
+  const ref=onlineMovesRef.push({
+    role:onlineRole, n:moveCount, fr, fc,
     tr:move.r, tc:move.c,
     caps:(move.caps||[]).map(cp=>({r:cp.r,c:cp.c})),
     ts:Date.now(),
   });
+  appliedKeys.add(ref.key); moveCount++;
 }
 
-function receiveOnlineMove(mv){
-  if(gameOver||animating) return;
+function pumpMoves(){
+  if(resyncing||animating||onlineStage!=='playing'||oppLeft) return;
+  while(moveQueue.length){
+    const mv=moveQueue.shift();
+    if(appliedKeys.has(mv.k)) continue;
+    if(typeof mv.n==='number'&&mv.n<moveCount) continue;          // already have it
+    const gap=typeof mv.n==='number'&&mv.n>moveCount;
+    if(gap||gameOver||turn===onlineRole||!board[mv.fr]||!board[mv.fr][mv.fc]||board[mv.fr][mv.fc].color===onlineRole){
+      resyncFromLog(); return;                                     // out of step — rebuild from the log
+    }
+    applyOpponentMove(mv); return;    // pumpMoves runs again once the animation ends
+  }
+}
+
+function applyOpponentMove(mv){
   const move={r:mv.tr,c:mv.tc,caps:(mv.caps||[]).map(cp=>({r:cp.r,c:cp.c}))};
   const fr=mv.fr,fc=mv.fc;
+  appliedKeys.add(mv.k); moveCount++;
   const old=board.map(r=>r.map(x=>x?{...x}:null));
   const hadCaps=move.caps.length>0;
   if(!hadCaps) noCaptureHalf++; else noCaptureHalf=0;
@@ -1571,14 +2176,14 @@ function receiveOnlineMove(mv){
     sndMove();
     startAiAnimation({...board[fr][fc]},fr,fc,move,()=>{
       board=applyMove(fr,fc,move,board);
-      checkNewKings(old,board); finishOpponentTurn();
+      checkNewKings(old,board); finishOpponentTurn(); pumpMoves();
     });
   } else {
     const piece={...board[fr][fc]};
     startAiAnimation(piece,fr,fc,move,()=>{
       const prev=board.map(r=>r.map(x=>x?{...x}:null));
       board=applyMove(fr,fc,move,board);
-      checkNewKings(prev,board); finishOpponentTurn();
+      checkNewKings(prev,board); finishOpponentTurn(); pumpMoves();
     });
   }
 }
@@ -1590,53 +2195,98 @@ function finishOpponentTurn(){
   if(drawReason){ declareDraw(drawReason); return; }
   if(countPieces(turn,board)===0){ declareWin(turn==='w'?'b':'w'); return; }
   if(getAllMoves(turn,board).length===0){ declareWin(turn==='w'?'b':'w'); return; }
+  beginMyTurn();
+}
+function beginMyTurn(){
   calcGreenSquares();
+  showTurnStatus();
   const mustListOl=mustCaptureList(turn,board);
-  const hasMust=mustListOl.length>0;
-  setStatus('Your turn'+(hasMust?' — must capture':''),'your-turn');
-  setBoardGlow('your-turn');
-  if(hasMust&&mustListOl.length===1){ sel={r:mustListOl[0].r,c:mustListOl[0].c}; startHumanCapture(); return; }
+  if(mustListOl.length===1){ sel={r:mustListOl[0].r,c:mustListOl[0].c}; startHumanCapture(); return; }
   updateUndo(); draw();
 }
 
-function onlineDisconnected(){
-  if(gameOver) return;
-  gameOver=true; setBoardGlow('');
-  setStatus('Opponent disconnected','game-over'); draw();
+async function resyncFromLog(){
+  if(resyncing||!onlineRoomRef) return;
+  resyncing=true;
+  const gid=currentGameId;
+  try{
+    const snap=await onlineRoomRef.child('moves/g'+gid).once('value');
+    if(gid!==currentGameId||onlineStage!=='playing'){ resyncing=false; return; }   // a rematch happened meanwhile
+    const list=[]; snap.forEach(ch=>{ const v=ch.val(); if(v&&typeof v==='object'){ v.k=ch.key; list.push(v); } });
+    rebuildFromMoves(list);
+  }catch(e){ console.error('resync failed',e); }
+  resyncing=false;
+  if(!onlineMoveListener) attachMoveListener();
+  pumpMoves();
+}
+
+function rebuildFromMoves(list){
+  setupBoardFresh();
+  for(const mv of list){
+    if(!board[mv.fr]||!board[mv.fr][mv.fc]||board[mv.fr][mv.fc].color!==turn) break;   // corrupt log — stop here
+    const move={r:mv.tr,c:mv.tc,caps:(mv.caps||[]).map(cp=>({r:cp.r,c:cp.c}))};
+    board=applyMove(mv.fr,mv.fc,move,board);
+    if(move.caps.length) noCaptureHalf=0; else noCaptureHalf++;
+    turn=turn==='w'?'b':'w';
+    recordPos(); appliedKeys.add(mv.k); moveCount++;
+  }
+  updateHud();
+  if(list.length){
+    const mover=turn==='w'?'b':'w';
+    const drawReason=checkDraw();
+    if(drawReason){ declareDraw(drawReason); return; }
+    if(countPieces(turn,board)===0||getAllMoves(turn,board).length===0){ declareWin(mover); return; }
+  }
+  if(turn===onlineRole) beginMyTurn();
+  else { calcGreenSquares(); showTurnStatus(); updateUndo(); draw(); }
+}
+
+/* ── Leaving / rematch / chat ─────────────────────────────── */
+function netLeave(){
+  if(!onlineRoomRef) return;
+  try{
+    const up={status:'abandoned'}; if(origRole) up['left/'+origRole]=true;
+    onlineRoomRef.update(up);
+    if(origRole){ const pr=onlineRoomRef.child('presence/'+origRole); pr.onDisconnect().cancel(); pr.set({on:false,ts:TS()}); }
+  }catch(e){}
+}
+
+function opponentLeft(){
+  if(oppLeft) return;
+  oppLeft=true; forgetRoom(); moveQueue=[];
+  if(onlineStage==='waiting'){ cleanupOnline(); olShowMsg('The room was closed.',true); return; }
+  gameOver=true; setBoardGlow(''); stopThinking();
+  document.getElementById('btn-rematch').style.display='none';
+  if(oppGraceTimer){ clearTimeout(oppGraceTimer); oppGraceTimer=null; }
+  oppOnline=true;
+  setStatus('Opponent left the game','game-lose'); hideOver(); draw();
 }
 
 function requestRematch(){
-  if(!onlineRoomRef) return;
+  if(!onlineRoomRef||oppLeft) return;
   document.getElementById('btn-rematch').disabled=true;
-  onlineRoomRef.child('rematch/'+onlineRole).set(true);
+  // status first: if the opponent already asked, the write below starts the new game
+  // synchronously (Firebase raises local events inside set) and sets its own status
   setStatus('Waiting for opponent to accept rematch…','ai-turn');
+  onlineRoomRef.child('rematch/'+origRole).set(true);
 }
 
-function doRematch(newId){
-  currentGameId=newId;
-  // Roles alternate each game: odd ids use the original assignment, even ids swap.
-  onlineRole=(newId%2===1)?origRole:(origRole==='w'?'b':'w');
-  document.getElementById('btn-rematch').style.display='none';
-  board=Array.from({length:ROWS},()=>Array(COLS).fill(null));
-  for(let r=0;r<4;r++) for(let c=0;c<COLS;c++) if(isDark(r,c)) board[r][c]={color:'b',king:false};
-  for(let r=6;r<10;r++) for(let c=0;c<COLS;c++) if(isDark(r,c)) board[r][c]={color:'w',king:false};
-  resetHumanState();
-  turn='w'; gameOver=false; aiThinking=false; animating=false; boardHistory=[];
-  posHistory=new Map(); noCaptureHalf=0; kingFlashes=[]; stopThinking();
-  attachMoveListener();
-  calcGreenSquares(); updateHud(); updateUndo(); updateStats();
-  const myTurn=onlineRole==='w';
-  const myColor=onlineRole==='w'?'White':'Black';
-  setStatus(myTurn?`Your turn — you are ${myColor}`:`Opponent's turn — you are ${myColor}`,
-            myTurn?'your-turn':'ai-turn');
-  setBoardGlow(myTurn?'your-turn':''); draw();
+function attachChat(){
+  document.getElementById('chat-area').style.display='block';
+  if(onlineChatListener) return;             // one feed per room — survives rematches
+  onlineChatRef=onlineRoomRef.child('messages');
+  onlineChatQuery=onlineChatRef.limitToLast(100);
+  document.getElementById('chat-msgs').innerHTML='';
+  onlineChatListener=onlineChatQuery.on('child_added',snap=>{
+    const m=snap.val(); if(!m||typeof m.text!=='string') return;
+    appendChatMsg(m.role===origRole,m.text.slice(0,200));
+  });
 }
-
 function sendChatMsg(){
   const inp=document.getElementById('chat-in');
   const text=inp.value.trim(); if(!text||!onlineChatRef) return;
   inp.value='';
-  onlineChatRef.push({role:onlineRole,text,ts:Date.now()});
+  onlineChatRef.push({role:origRole,text:text.slice(0,200),ts:Date.now()});
 }
 function appendChatMsg(mine,text){
   const msgs=document.getElementById('chat-msgs');
@@ -1647,13 +2297,18 @@ function appendChatMsg(mine,text){
 }
 
 function cleanupOnline(){
-  if(onlineMovesRef&&onlineMoveListener){ onlineMovesRef.off('child_added',onlineMoveListener); }
-  if(onlineRoomRef&&onlineRoomListener){ onlineRoomRef.off('value',onlineRoomListener); }
-  if(onlineChatRef&&onlineChatListener){ onlineChatRef.off('child_added',onlineChatListener); }
+  const hadRoom=!!roomCode;
+  disarmPresence();
+  if(onlineMovesRef&&onlineMoveListener) onlineMovesRef.off('child_added',onlineMoveListener);
+  if(onlineRoomRef&&onlineRoomListener) onlineRoomRef.off('value',onlineRoomListener);
+  if(onlineChatQuery&&onlineChatListener) onlineChatQuery.off('child_added',onlineChatListener);
+  if(onlineRoomRef&&origRole){ try{ onlineRoomRef.child('presence/'+origRole).onDisconnect().cancel(); }catch(e){} }
   onlineMovesRef=null; onlineRoomRef=null;
   onlineMoveListener=null; onlineRoomListener=null;
-  onlineChatRef=null; onlineChatListener=null;
-  roomCode=null; onlineRole=null; currentGameId=0; origRole=null;
+  onlineChatRef=null; onlineChatQuery=null; onlineChatListener=null;
+  roomCode=null; onlineRole=null; currentGameId=0; origRole=null; onlineStage=null;
+  roomData=null; oppLeft=false; oppOnline=true; moveQueue=[]; resyncing=false;
+  if(hadRoom) forgetRoom();
   document.getElementById('btn-rematch').style.display='none';
   document.getElementById('chat-area').style.display='none';
   document.getElementById('chat-msgs').innerHTML='';
@@ -1662,6 +2317,7 @@ function cleanupOnline(){
 window.addEventListener('resize',resize);
 newGame();   // must run before the first draw — draw() needs an initialized board
 resize();
+checkRejoin();
 </script>
 </body>
 </html>
