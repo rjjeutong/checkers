@@ -12,6 +12,8 @@ A single-file browser-based 10×10 International Checkers game with AI opponent,
 
 ```
 index.html   — the entire app: HTML, CSS, and JavaScript in one file
+tools/       — Node test scripts, not part of the app: capture-harness.js (capture rules),
+               ai-timing.js (thinking time), unreal-check.js and unreal-match.js (Unreal level)
 ```
 
 No build step, no dependencies, no package manager. Open `index.html` directly in a browser.
@@ -140,7 +142,10 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 
 ## Roadmap
 
-### Next: Native app (Capacitor)
+### On hold: native app (Capacitor)
+
+Robert decided on 2026-12-16 to leave Checkers and Ludo on GitHub Pages for now.
+Do not start this unless he reopens it. The steps, for later:
 
 - Install Node.js + Capacitor CLI
 - `npx cap init` → `npx cap add ios` + `npx cap add android`
