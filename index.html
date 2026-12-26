@@ -396,6 +396,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   <div id="controls">
     <button class="act" onclick="openSettings()">&#9881; Settings</button>
     <button class="act" id="btn-undo" onclick="undoMove()" disabled>Undo</button>
+    <button class="act" id="btn-draw" onclick="offerDraw()">Offer Draw</button>
     <button class="act" id="btn-new" onclick="askNewGame()">New Game</button>
     <button class="act" id="btn-rematch" onclick="requestRematch()" style="display:none">Rematch</button>
   </div>
@@ -419,12 +420,12 @@ button.act:disabled { opacity: 0.3; cursor: default; }
       <button id="over-view" onclick="hideOver()">View board</button>
     </div>
   </div>
-  <div id="confirm" style="display:none" role="dialog" onclick="if(event.target===this)hideConfirm()">
+  <div id="confirm" style="display:none" role="dialog" onclick="if(event.target===this)boxNo()">
     <div id="confirm-card">
       <div id="confirm-title"></div>
       <div id="confirm-note"></div>
-      <button class="act" id="confirm-yes" onclick="confirmNewGame()">Abandon game</button>
-      <button id="confirm-no" onclick="hideConfirm()">Keep playing</button>
+      <button class="act" id="confirm-yes" onclick="boxYes()">Abandon game</button>
+      <button id="confirm-no" onclick="boxNo()">Keep playing</button>
     </div>
   </div>
 </div>
@@ -1064,7 +1065,7 @@ function setupBoardFresh(){
   for(let r=6;r<10;r++) for(let c=0;c<COLS;c++) if(isDark(r,c)) board[r][c]={color:'w',king:false};
   resetHumanState();
   turn='w'; gameOver=false; aiThinking=false; animating=false; animDone=null; boardHistory=[];
-  posHistory=new Map(); noCaptureHalf=0; kingFlashes=[]; aiReqId++;
+  posHistory=new Map(); noCaptureHalf=0; kingFlashes=[]; aiReqId++; drawWait={w:0,b:0};
   moveCount=0; appliedKeys=new Set();
   stopThinking();
 }
@@ -1082,13 +1083,76 @@ function gameInProgress(){
 function askNewGame(){
   if(!gameInProgress()){ newGame(); return; }
   const online=gameMode==='online';
-  document.getElementById('confirm-title').textContent=online?'Leave this game?':'Abandon this game?';
-  document.getElementById('confirm-note').textContent=online?'The game ends for your opponent too.':'The game on the board will be lost.';
-  document.getElementById('confirm-yes').textContent=online?'Leave game':'Abandon game';
+  showBox({title:online?'Leave this game?':'Abandon this game?',
+    note:online?'The game ends for your opponent too.':'The game on the board will be lost.',
+    yes:online?'Leave game':'Abandon game', no:'Keep playing', onYes:newGame});
+}
+// The question box over the board (#confirm): a title, a line of text, a main button and an
+// optional second choice. A tap on the dark cover counts as the second choice.
+let boxOnYes=null, boxOnNo=null;
+function showBox(o){
+  document.getElementById('confirm-title').textContent=o.title;
+  document.getElementById('confirm-note').textContent=o.note||'';
+  document.getElementById('confirm-yes').textContent=o.yes;
+  const no=document.getElementById('confirm-no');
+  no.textContent=o.no||''; no.style.display=o.no?'':'none';
+  boxOnYes=o.onYes||null; boxOnNo=o.onNo||null;
   document.getElementById('confirm').style.display='';
 }
-function hideConfirm(){ const el=document.getElementById('confirm'); if(el) el.style.display='none'; }
-function confirmNewGame(){ hideConfirm(); newGame(); }
+function hideConfirm(){ const el=document.getElementById('confirm'); if(el) el.style.display='none'; boxOnYes=null; boxOnNo=null; }
+function boxYes(){ const fn=boxOnYes; hideConfirm(); if(fn) fn(); }
+function boxNo(){ const fn=boxOnNo; hideConfirm(); if(fn) fn(); }
+
+/* ── Draw offer ───────────────────────────────────────────── */
+// Either player may offer a draw on their own turn instead of playing on (Robert,
+// 2026-12-26). vs Friend the other player accepts or declines; vs Computer the computer
+// decides (aiAcceptsDraw). After a refusal that player waits DRAW_WAIT of their own moves
+// before offering again. Not in online games yet.
+const DRAW_WAIT=6;
+let drawWait={w:0,b:0};
+function canOfferDraw(){
+  if(gameMode==='online'||gameOver||animating||aiThinking) return false;
+  if(gameMode==='ai'&&turn!=='w') return false;
+  if(midCapture&&midRemovedCaps.length>0) return false;      // in the middle of a capture
+  return true;
+}
+function offerDraw(){
+  if(!canOfferDraw()) return;
+  const who=turn;
+  if(drawWait[who]>0){
+    const n=drawWait[who];
+    showBox({title:'Not yet',note:'A draw was just refused. You can offer again in '+n+(n===1?' move.':' moves.'),yes:'OK'});
+    return;
+  }
+  if(gameMode==='ai'){
+    showBox({title:'Offer a draw?',note:'The computer decides whether to accept.',yes:'Offer draw',no:'Keep playing',onYes:()=>{
+      if(!canOfferDraw()||turn!==who) return;
+      if(aiAcceptsDraw()) declareDraw('agreed');
+      else { drawWait[who]=DRAW_WAIT; showBox({title:'Draw declined',note:'The computer wants to play on.',yes:'OK'}); }
+    }});
+  } else {
+    const other=who==='w'?'b':'w';
+    showBox({title:shownName(who)+' offers a draw',note:shownName(other)+', do you accept?',yes:'Accept draw',no:'Decline',
+      onYes:()=>{ if(canOfferDraw()&&turn===who) declareDraw('agreed'); },
+      onNo:()=>{ drawWait[who]=DRAW_WAIT; }});
+  }
+}
+// The computer's answer. It counts a man as 1 and a king as 3. It agrees when it is behind;
+// when material is level and the game is no longer a full middlegame (12 pieces or fewer on
+// the board, or 16 half-moves without a capture); and when it is ahead but has only a few
+// pieces against a king it has not managed to catch. Early in the game it always plays on.
+function aiAcceptsDraw(){
+  let cv=0,hv=0,cn=0,hk=0,total=0;
+  for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+    const p=board[r][c]; if(!p) continue;
+    total++;
+    if(p.color==='b'){ cv+=p.king?3:1; cn++; } else { hv+=p.king?3:1; if(p.king) hk++; }
+  }
+  if(boardHistory.length<10) return false;
+  if(cv<hv) return true;
+  if(cv===hv) return total<=12||noCaptureHalf>=16;
+  return hk>0&&cn<=3&&noCaptureHalf>=10;
+}
 
 function newGame(){
   hideConfirm();
@@ -1545,6 +1609,7 @@ function finalizeHumanCapture(){
 /* ── Finish human turn ────────────────────────────────────── */
 function finishHumanTurn(){
   const justMoved=turn;
+  if(drawWait[justMoved]>0) drawWait[justMoved]--;
   turn=justMoved==='w'?'b':'w';
   greenSquares=[]; capLands=[]; updateHud(); setBoardGlow('');
   recordPos();
@@ -1664,6 +1729,7 @@ function setStatus(t,cls){
 }
 function setBoardGlow(cls){ document.getElementById('board-wrap').className=cls||''; }
 function updateHud(){
+  const drawBtn=document.getElementById('btn-draw'); if(drawBtn) drawBtn.style.display=gameMode==='online'?'none':'';
   let wLabel=shownName('w'), bLabel=shownName('b');
   if(gameMode==='ai'){ wLabel+=' (you)'; bLabel+=' (AI)'; }
   if(gameMode==='online'){
