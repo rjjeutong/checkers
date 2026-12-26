@@ -97,13 +97,13 @@ h1 {
 }
 #board-wrap.your-turn { animation: pulse-green 1.8s ease-in-out infinite; }
 /* game-over message: a dark cover over the whole board with the result card in the middle */
-#over {
+#over, #confirm {
   position: absolute; inset: 0; z-index: 5; border-radius: 14px;
   display: flex; align-items: center; justify-content: center;
   background: rgba(10,5,2,0.74);
   animation: over-fade 0.35s ease-out;
 }
-#over-card {
+#over-card, #confirm-card {
   width: 80%; max-width: 360px; padding: 22px 18px 16px;
   text-align: center; border-radius: 12px;
   border: 1px solid var(--brass-deep);
@@ -114,14 +114,15 @@ h1 {
 @keyframes over-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes over-in { from { transform: translateY(14px); } to { transform: none; } }
 #over-kicker { font-size: 12px; letter-spacing: 0.28em; text-transform: uppercase; color: #c9ad7a; }
-#over-title { font-family: 'Cinzel', Georgia, serif; font-size: 30px; line-height: 1.2; margin: 6px 0 4px; color: #f0dca8; }
+#over-title, #confirm-title { font-family: 'Cinzel', Georgia, serif; font-size: 30px; line-height: 1.2; margin: 6px 0 4px; color: #f0dca8; }
 #over.win #over-title  { color: #8fe0a4; }
 #over.lose #over-title { color: #e88080; }
 #over.draw #over-title { color: #e8d860; }
-#over-note { font-size: 13.5px; font-style: italic; color: #c9ad7a; min-height: 1.2em; margin-bottom: 14px; }
-#over button.act { width: 100%; font-size: 16px; }
+#over-note, #confirm-note { font-size: 13.5px; font-style: italic; color: #c9ad7a; min-height: 1.2em; margin-bottom: 14px; }
+#over button.act, #confirm button.act { width: 100%; font-size: 16px; }
+#confirm-title { font-size: 24px; }
 #over-kicker { font-size: 15px; font-weight: 600; }
-#over-view { display: inline-block; margin-top: 10px; padding: 8px 10px; font-size: 13px; color: #c9ad7a; background: none; border: 0; text-decoration: underline; cursor: pointer; font-family: inherit; }
+#over-view, #confirm-no { display: inline-block; margin-top: 10px; padding: 8px 10px; font-size: 13px; color: #c9ad7a; background: none; border: 0; text-decoration: underline; cursor: pointer; font-family: inherit; }
 @keyframes pulse-green {
   0%,100% { box-shadow: inset 0 1px 0 rgba(255,214,150,0.22), inset 0 -3px 8px rgba(0,0,0,0.55),
             0 0 0 2px rgba(40,180,80,0.85), 0 0 26px rgba(40,180,80,0.3), 0 22px 50px rgba(0,0,0,0.7); }
@@ -395,7 +396,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   <div id="controls">
     <button class="act" onclick="openSettings()">&#9881; Settings</button>
     <button class="act" id="btn-undo" onclick="undoMove()" disabled>Undo</button>
-    <button class="act" id="btn-new" onclick="newGame()">New Game</button>
+    <button class="act" id="btn-new" onclick="askNewGame()">New Game</button>
     <button class="act" id="btn-rematch" onclick="requestRematch()" style="display:none">Rematch</button>
   </div>
   <div id="chat-area">
@@ -418,6 +419,14 @@ button.act:disabled { opacity: 0.3; cursor: default; }
       <button id="over-view" onclick="hideOver()">View board</button>
     </div>
   </div>
+  <div id="confirm" style="display:none" role="dialog" onclick="if(event.target===this)hideConfirm()">
+    <div id="confirm-card">
+      <div id="confirm-title"></div>
+      <div id="confirm-note"></div>
+      <button class="act" id="confirm-yes" onclick="confirmNewGame()">Abandon game</button>
+      <button id="confirm-no" onclick="hideConfirm()">Keep playing</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -435,36 +444,29 @@ function getMoves(r,c,bd){
       if(nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&!bd[nr][nc])ms.push({r:nr,c:nc,caps:[]});}
   }return ms;
 }
-// Captured pieces stay on the board (dead) until the whole sequence ends:
-// they block every diagonal and can never be jumped a second time.
-function getCaptures(r,c,bd,dead=null){
+// Same rules as the game's getCaptures: a jumped piece leaves the board at once, and a king
+// stops behind it on any square from which it can go on capturing (any square if none can).
+function getCaptures(r,c,bd){
   const p=bd[r][c];if(!p)return[];
-  if(!dead)dead=new Set();
   const caps=[];
   if(p.king){
     for(const[dr,dc]of ALL_DIRS){
       let mr=r+dr,mc=c+dc;
       while(mr>=0&&mr<ROWS&&mc>=0&&mc<COLS&&!bd[mr][mc]){mr+=dr;mc+=dc;}
       if(mr<0||mr>=ROWS||mc<0||mc>=COLS)continue;
-      const mid=bd[mr][mc];
-      if(mid.color===p.color||dead.has(mr+','+mc))continue;
-      // same rule as the game's getCaptures: of the squares behind one jumped piece, only
-      // those whose continuation captures the most are allowed
-      const lands=[];let best=0;
+      if(bd[mr][mc].color===p.color)continue;
+      const lands=[];let goesOn=false;
       let lr=mr+dr,lc=mc+dc;
       while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
         const bd2=bd.map(row=>row.map(x=>x?{...x}:null));
-        bd2[lr][lc]={...bd2[r][c]};bd2[r][c]=null;
-        const d2=new Set(dead);d2.add(mr+','+mc);
-        const further=getCaptures(lr,lc,bd2,d2);
-        let n=0;for(const f of further)if(f.caps.length>n)n=f.caps.length;
-        if(n>best)best=n;
-        lands.push({r:lr,c:lc,n,further});
+        bd2[lr][lc]={...bd2[r][c]};bd2[r][c]=null;bd2[mr][mc]=null;
+        const further=getCaptures(lr,lc,bd2);
+        if(further.length)goesOn=true;
+        lands.push({r:lr,c:lc,further});
         lr+=dr;lc+=dc;
       }
       for(const ld of lands){
-        if(ld.n<best)continue;
-        if(ld.further.length===0)caps.push({r:ld.r,c:ld.c,caps:[{r:mr,c:mc}]});
+        if(ld.further.length===0){if(!goesOn)caps.push({r:ld.r,c:ld.c,caps:[{r:mr,c:mc}]});}
         else for(const f of ld.further)caps.push({r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]});
       }
     }
@@ -473,11 +475,10 @@ function getCaptures(r,c,bd,dead=null){
       const mr=r+dr,mc=c+dc,lr=r+2*dr,lc=c+2*dc;
       if(lr<0||lr>=ROWS||lc<0||lc>=COLS)continue;
       const mid=bd[mr][mc];if(!mid||mid.color===p.color)continue;
-      if(bd[lr][lc]||dead.has(mr+','+mc))continue;
+      if(bd[lr][lc])continue;
       const bd2=bd.map(row=>row.map(x=>x?{...x}:null));
-      bd2[lr][lc]={...bd2[r][c]};bd2[r][c]=null;
-      const d2=new Set(dead);d2.add(mr+','+mc);
-      const further=getCaptures(lr,lc,bd2,d2);
+      bd2[lr][lc]={...bd2[r][c]};bd2[r][c]=null;bd2[mr][mc]=null;
+      const further=getCaptures(lr,lc,bd2);
       if(further.length===0)caps.push({r:lr,c:lc,caps:[{r:mr,c:mc}]});
       else for(const f of further)caps.push({r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]});
     }
@@ -531,7 +532,7 @@ function minimax(bd,d,a,b,mx){
    The rules are exactly those of getCaptures/getMoves above (tools/unreal-check.js compares
    the two move generators). Black (the computer) is positive and moves down the board. */
 const U_MATE=100000,U_TTN=1<<20,U_TTM=U_TTN-1,U_MAXPLY=240;
-const uB=new Int8Array(100),uDead=new Uint8Array(100),U_NB=new Int8Array(400),U_DARK=[];
+const uB=new Int8Array(100),U_NB=new Int8Array(400),U_DARK=[];
 const U_COL=[-4,0,2,4,5,5,4,2,0,-4];
 const uZL=new Int32Array(500),uZH=new Int32Array(500);
 let uSideL=0,uSideH=0,uHL=0,uHH=0,uNodes=0,uDeadline=0,uHist=new Set(),uDepthDone=0;
@@ -577,37 +578,37 @@ function uHasCap(side){
   return false;
 }
 // Capture routes for piece p standing on sq (p itself is lifted off the board while it jumps).
-// Jumped pieces stay on the board, marked dead: they block and cannot be jumped twice.
+// A jumped piece is taken off the board at once (and put back when the search of that jump
+// is done), so the mover may cross its square, land on it or turn back over it.
 function uCapFrom(sq,p){
   const res=[];
   if(p===2||p===-2){
     for(let d=0;d<4;d++){
       let m=U_NB[sq*4+d];while(m>=0&&uB[m]===0)m=U_NB[m*4+d];
-      if(m<0||(uB[m]>0)===(p>0)||uDead[m])continue;
+      if(m<0||(uB[m]>0)===(p>0))continue;
       let l=U_NB[m*4+d];if(l<0||uB[l]!==0)continue;
-      uDead[m]=1;
-      const lands=[];let best=0;
+      const q=uB[m];uB[m]=0;
+      const lands=[];let goesOn=false;
       while(l>=0&&uB[l]===0){
         const further=uCapFrom(l,p);
-        let n=0;for(let k=0;k<further.length;k++)if(further[k].caps.length>n)n=further[k].caps.length;
-        if(n>best)best=n;
-        lands.push({l,n,further});
+        if(further.length)goesOn=true;
+        lands.push({l,further});
         l=U_NB[l*4+d];
       }
-      uDead[m]=0;
-      // king stopping rule: only the squares whose continuation captures the most
+      uB[m]=q;
+      // king stopping rule: any square from which it can go on capturing; any square if none can
       for(let j=0;j<lands.length;j++){
-        const ld=lands[j];if(ld.n<best)continue;
-        if(ld.further.length===0)res.push({f:0,t:ld.l,caps:[m]});
+        const ld=lands[j];
+        if(ld.further.length===0){if(!goesOn)res.push({f:0,t:ld.l,caps:[m]});}
         else for(let k=0;k<ld.further.length;k++){const f=ld.further[k];f.caps.unshift(m);res.push(f);}
       }
     }
   }else{
     for(let d=0;d<4;d++){
       const m=U_NB[sq*4+d];if(m<0)continue;
-      const q=uB[m];if(q===0||(q>0)===(p>0)||uDead[m])continue;
+      const q=uB[m];if(q===0||(q>0)===(p>0))continue;
       const l=U_NB[m*4+d];if(l<0||uB[l]!==0)continue;
-      uDead[m]=1;const further=uCapFrom(l,p);uDead[m]=0;
+      uB[m]=0;const further=uCapFrom(l,p);uB[m]=q;
       if(further.length===0)res.push({f:0,t:l,caps:[m]});
       else for(let k=0;k<further.length;k++){const f=further[k];f.caps.unshift(m);res.push(f);}
     }
@@ -760,7 +761,7 @@ function uSearch(depth,alpha,beta,side,ply,nc,qx){
   return best;
 }
 function uLoad(board){
-  uHL=0;uHH=0;uDead.fill(0);let count=0;
+  uHL=0;uHH=0;let count=0;
   for(let r=0;r<10;r++)for(let c=0;c<10;c++){
     const x=board[r][c],sq=r*10+c;
     const p=x?(x.color==='b'?1:-1)*(x.king?2:1):0;
@@ -823,7 +824,7 @@ function uThink(board,timeMs,hist,noCap,rootMoves){
     }catch(err){
       // out of time (or anything unexpected): put the board back and keep what is known.
       // The best move so far in this depth is safe to play: last depth's choice was searched first.
-      uB.set(rootB);uHL=rootL;uHH=rootH;uDead.fill(0);
+      uB.set(rootB);uHL=rootL;uHH=rootH;
       if(cur)best=cur;
       break;
     }
@@ -1023,7 +1024,6 @@ let animStep=0, animCurrentPos=null, animRemovedSoFar=[], animDone=null;
 // position); animRun identifies the running animation so a stale timer can never continue it.
 let slide=null, animRun=null;
 let thinkDots=0, thinkTimer=null;
-let leaveArmed=null;
 // Local games alternate colours: in a swapped game the player at the bottom of the screen is
 // shown as Black and the other side (shown as White) moves first. Inside the code the bottom
 // player is always 'w' and the computer always 'b'; only what is painted and who moves first
@@ -1044,6 +1044,7 @@ function showOver(kind,title){
   else note='Next game the colours switch.';
   document.getElementById('over-note').textContent=note;
   const b=document.getElementById('over-btn'); b.textContent=btn; b.disabled=false;
+  hideConfirm();
   el.style.display='';
 }
 function hideOver(){ const el=document.getElementById('over'); if(el) el.style.display='none'; }
@@ -1068,17 +1069,29 @@ function setupBoardFresh(){
   stopThinking();
 }
 
+// The New Game button. A game that is under way is not thrown away on one tap: a box over
+// the board asks first (Robert, 2026-12-26). A local game is under way once the player has
+// made a move that is still on the board (boardHistory is empty on a fresh board and after
+// undoing back to the start); an online game as soon as it is live, because leaving it ends
+// it for the opponent too. No question when the game is over or the opponent has left.
+function gameInProgress(){
+  if(gameOver) return false;
+  if(gameMode==='online') return onlineStage==='playing'&&!oppLeft;
+  return boardHistory.length>0;
+}
+function askNewGame(){
+  if(!gameInProgress()){ newGame(); return; }
+  const online=gameMode==='online';
+  document.getElementById('confirm-title').textContent=online?'Leave this game?':'Abandon this game?';
+  document.getElementById('confirm-note').textContent=online?'The game ends for your opponent too.':'The game on the board will be lost.';
+  document.getElementById('confirm-yes').textContent=online?'Leave game':'Abandon game';
+  document.getElementById('confirm').style.display='';
+}
+function hideConfirm(){ const el=document.getElementById('confirm'); if(el) el.style.display='none'; }
+function confirmNewGame(){ hideConfirm(); newGame(); }
+
 function newGame(){
-  const btn=document.getElementById('btn-new');
-  // Leaving a live online game ends it for the other player too, so it takes two taps.
-  if(gameMode==='online'&&onlineStage==='playing'&&!gameOver&&!oppLeft){
-    if(!leaveArmed){
-      btn.textContent='Leave game?';
-      leaveArmed=setTimeout(()=>{ leaveArmed=null; btn.textContent='New Game'; },3000);
-      return;
-    }
-  }
-  if(leaveArmed){ clearTimeout(leaveArmed); leaveArmed=null; btn.textContent='New Game'; }
+  hideConfirm();
   if(onlineRoomRef) netLeave();       // tell the room before dropping it
   cleanupOnline();
   // a finished game is followed by one with the colours switched; abandoning a game or
@@ -1161,76 +1174,71 @@ function getMoves(r,c,bd){
   return ms;
 }
 
-// Single capture steps for the human chain. `dead` holds pieces already captured
-// this turn: they remain on bd, block every ray, and cannot be jumped again.
-function getSingleCaptures(r,c,bd,dead=null){
+// Capture rules (Robert, 2026-12-26):
+//  - Capturing is mandatory and a move goes on until the piece can capture nothing more, but
+//    the player picks the route; taking the most pieces is not required.
+//  - A jumped piece leaves the board the moment it is jumped. Its square is empty for the
+//    rest of the move: the mover may cross it, land on it or turn straight back over it.
+//  - Behind a jumped piece a king may stop on any square from which it can go on capturing.
+//    Squares where the move would end are allowed only when no square on that line goes on.
+
+// Single capture steps for the human chain. bd already has the pieces jumped so far removed.
+function getSingleCaptures(r,c,bd){
   const p=bd[r][c]; if(!p) return [];
-  if(!dead) dead=new Set();
   const caps=[];
   if(p.king){
     for(const [dr,dc] of ALL_DIRS){
       let mr=r+dr,mc=c+dc;
       while(mr>=0&&mr<ROWS&&mc>=0&&mc<COLS&&!bd[mr][mc]){mr+=dr;mc+=dc;}
       if(mr<0||mr>=ROWS||mc<0||mc>=COLS) continue;
-      const mid=bd[mr][mc];
-      if(mid.color===p.color||dead.has(`${mr},${mc}`)) continue;
-      // only the stopping squares that go on to capture the most (see getCaptures)
-      const dirLands=[]; let best=0;
+      if(bd[mr][mc].color===p.color) continue;
+      const dirLands=[]; let goesOn=false;
       let lr=mr+dr,lc=mc+dc;
       while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
         const sim=bd.map(row=>row.map(x=>x?{...x}:null));
-        sim[lr][lc]={...sim[r][c]}; sim[r][c]=null;
-        const d2=new Set(dead); d2.add(`${mr},${mc}`);
-        let n=0; for(const f of getCaptures(lr,lc,sim,d2)) if(f.caps.length>n) n=f.caps.length;
-        if(n>best) best=n;
-        dirLands.push({r:lr,c:lc,capR:mr,capC:mc,n});
+        sim[lr][lc]={...sim[r][c]}; sim[r][c]=null; sim[mr][mc]=null;
+        const on=getCaptures(lr,lc,sim).length>0;
+        if(on) goesOn=true;
+        dirLands.push({r:lr,c:lc,capR:mr,capC:mc,on});
         lr+=dr; lc+=dc;
       }
-      for(const ld of dirLands){ if(ld.n<best) continue; caps.push({r:ld.r,c:ld.c,capR:ld.capR,capC:ld.capC}); }
+      for(const ld of dirLands){ if(goesOn&&!ld.on) continue; caps.push({r:ld.r,c:ld.c,capR:ld.capR,capC:ld.capC}); }
     }
   } else {
     for(const [dr,dc] of ALL_DIRS){
       const mr=r+dr,mc=c+dc,lr=r+2*dr,lc=c+2*dc;
       if(lr<0||lr>=ROWS||lc<0||lc>=COLS) continue;
       const mid=bd[mr][mc]; if(!mid||mid.color===p.color) continue;
-      if(bd[lr][lc]||dead.has(`${mr},${mc}`)) continue;
+      if(bd[lr][lc]) continue;
       caps.push({r:lr,c:lc,capR:mr,capC:mc});
     }
   }
   return caps;
 }
 
-// Captured pieces stay on the board (dead) until the whole sequence ends:
-// they block every diagonal and can never be jumped a second time.
-function getCaptures(r,c,bd,dead=null){
+// Every complete capture move of the piece on (r,c): {r,c} is where it ends, caps the pieces
+// it jumps, in order.
+function getCaptures(r,c,bd){
   const p=bd[r][c]; if(!p) return [];
-  if(!dead) dead=new Set();
   const caps=[];
   if(p.king){
     for(const [dr,dc] of ALL_DIRS){
       let mr=r+dr,mc=c+dc;
       while(mr>=0&&mr<ROWS&&mc>=0&&mc<COLS&&!bd[mr][mc]){mr+=dr;mc+=dc;}
       if(mr<0||mr>=ROWS||mc<0||mc>=COLS) continue;
-      const mid=bd[mr][mc];
-      if(mid.color===p.color||dead.has(`${mr},${mc}`)) continue;
-      // A king that jumps one piece may have several squares to stop on behind it. That is
-      // one route, not a choice: only the squares whose continuation captures the most are
-      // allowed (Robert, 2026-12-10). Which piece or direction to take stays a free choice.
-      const lands=[]; let best=0;
+      if(bd[mr][mc].color===p.color) continue;
+      const lands=[]; let goesOn=false;
       let lr=mr+dr,lc=mc+dc;
       while(lr>=0&&lr<ROWS&&lc>=0&&lc<COLS&&!bd[lr][lc]){
         const bd2=bd.map(row=>row.map(x=>x?{...x}:null));
-        bd2[lr][lc]={...bd2[r][c]}; bd2[r][c]=null;
-        const d2=new Set(dead); d2.add(`${mr},${mc}`);
-        const further=getCaptures(lr,lc,bd2,d2);
-        let n=0; for(const f of further) if(f.caps.length>n) n=f.caps.length;
-        if(n>best) best=n;
-        lands.push({r:lr,c:lc,n,further});
+        bd2[lr][lc]={...bd2[r][c]}; bd2[r][c]=null; bd2[mr][mc]=null;
+        const further=getCaptures(lr,lc,bd2);
+        if(further.length) goesOn=true;
+        lands.push({r:lr,c:lc,further});
         lr+=dr; lc+=dc;
       }
       for(const ld of lands){
-        if(ld.n<best) continue;
-        if(ld.further.length===0) caps.push({r:ld.r,c:ld.c,caps:[{r:mr,c:mc}]});
+        if(ld.further.length===0){ if(!goesOn) caps.push({r:ld.r,c:ld.c,caps:[{r:mr,c:mc}]}); }
         else for(const f of ld.further) caps.push({r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]});
       }
     }
@@ -1239,11 +1247,10 @@ function getCaptures(r,c,bd,dead=null){
       const mr=r+dr,mc=c+dc,lr=r+2*dr,lc=c+2*dc;
       if(lr<0||lr>=ROWS||lc<0||lc>=COLS) continue;
       const mid=bd[mr][mc]; if(!mid||mid.color===p.color) continue;
-      if(bd[lr][lc]||dead.has(`${mr},${mc}`)) continue;
+      if(bd[lr][lc]) continue;
       const bd2=bd.map(row=>row.map(x=>x?{...x}:null));
-      bd2[lr][lc]={...bd2[r][c]}; bd2[r][c]=null;
-      const d2=new Set(dead); d2.add(`${mr},${mc}`);
-      const further=getCaptures(lr,lc,bd2,d2);
+      bd2[lr][lc]={...bd2[r][c]}; bd2[r][c]=null; bd2[mr][mc]=null;
+      const further=getCaptures(lr,lc,bd2);
       if(further.length===0) caps.push({r:lr,c:lc,caps:[{r:mr,c:mc}]});
       else for(const f of further) caps.push({r:f.r,c:f.c,caps:[{r:mr,c:mc},...f.caps]});
     }
@@ -1331,8 +1338,7 @@ function buildOrderedPath(fr,fc,move,bd){
   return path||{waypoints:[{r:move.r,c:move.c}],orderedCaps:move.caps.slice(0,1)};
 }
 // Finds the real route of a capture: every hop starts on the square the piece just landed
-// on. Captured pieces stay on bd until the end (they block, and are no longer in capsLeft so
-// they cannot be jumped again). Returns null when this branch is a dead end, so the caller
+// on, and a jumped piece is off bd from then on. Returns null when this branch is a dead end, so the caller
 // tries the next landing square. It used to return a made-up "straight to the end" hop
 // here, which stopped the search at the first landing square and drew impossible routes.
 function reconstructPath(fr,fc,destR,destC,capsLeft,bd){
@@ -1350,7 +1356,7 @@ function reconstructPath(fr,fc,destR,destC,capsLeft,bd){
         if(lr===destR&&lc===destC) return {waypoints:[{r:lr,c:lc}],orderedCaps:[thisCap]};
       } else {
         const bd2=bd.map(r=>r.map(x=>x?{...x}:null));
-        bd2[lr][lc]={...bd2[fr][fc]}; bd2[fr][fc]=null;
+        bd2[lr][lc]={...bd2[fr][fc]}; bd2[fr][fc]=null; bd2[mr][mc]=null;
         const sub=reconstructPath(lr,lc,destR,destC,remaining,bd2);
         if(sub) return {waypoints:[{r:lr,c:lc},...sub.waypoints],orderedCaps:[thisCap,...sub.orderedCaps]};
       }
@@ -1500,8 +1506,7 @@ function startHumanCapture(){
   refreshMidCaptureLands(); draw();
 }
 function refreshMidCaptureLands(){
-  const dead=new Set(midRemovedCaps.map(c=>`${c.r},${c.c}`));
-  midMustLands=getSingleCaptures(midPiecePos.r,midPiecePos.c,midBoardSnap,dead);
+  midMustLands=getSingleCaptures(midPiecePos.r,midPiecePos.c,midBoardSnap);
 }
 function doHumanCaptureStep(landing){
   const from=midPiecePos;
@@ -1509,9 +1514,9 @@ function doHumanCaptureStep(landing){
   slidePiece(midBoardSnap[from.r][from.c],from.r,from.c,landing.r,landing.c,humanSlideMs(from.r,from.c,landing.r,landing.c),animRun,()=>{
     animating=false;
     sndCapture();
-    // the captured piece stays on midBoardSnap (dead, so it still blocks) until the chain
-    // finishes, but draw() stops showing it from now on
-    midRemovedCaps.push({r:landing.capR,c:landing.capC}); updateHud();
+    // the jumped piece comes off midBoardSnap now; its square stays red until the move ends
+    midRemovedCaps.push({r:landing.capR,c:landing.capC});
+    midBoardSnap[landing.capR][landing.capC]=null; updateHud();
     const p={...midBoardSnap[midPiecePos.r][midPiecePos.c]};
     midBoardSnap[midPiecePos.r][midPiecePos.c]=null;
     midBoardSnap[landing.r][landing.c]=p;
@@ -1523,7 +1528,6 @@ function doHumanCaptureStep(landing){
 }
 function finalizeHumanCapture(){
   const old=board.map(r=>r.map(x=>x?{...x}:null));
-  for(const cap of midRemovedCaps) midBoardSnap[cap.r][cap.c]=null;   // dead pieces come off now
   const pp=midBoardSnap[midPiecePos.r][midPiecePos.c];
   if(pp){
     if(pp.color==='w'&&midPiecePos.r===0) pp.king=true;
@@ -1769,8 +1773,6 @@ function draw(){
   }
 
   if(sl) skip.add(`${sl.fr},${sl.fc}`);
-  // pieces already jumped in a human chain are off the board for the eye (square stays red)
-  if(midCapture) for(const cap of midRemovedCaps) skip.add(`${cap.r},${cap.c}`);
 
   const displayBoard=midCapture?midBoardSnap:board;
   for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
@@ -2261,7 +2263,7 @@ function netLeave(){
 
 function opponentLeft(){
   if(oppLeft) return;
-  oppLeft=true; forgetRoom(); moveQueue=[];
+  oppLeft=true; forgetRoom(); moveQueue=[]; hideConfirm();
   if(onlineStage==='waiting'){ cleanupOnline(); olShowMsg('The room was closed.',true); return; }
   gameOver=true; setBoardGlow(''); stopThinking();
   document.getElementById('btn-rematch').style.display='none';

@@ -25,9 +25,10 @@ const inB = (r, c) => r >= 0 && r < 10 && c >= 0 && c < 10;
 const clone = bd => bd.map(row => row.map(x => x ? { ...x } : null));
 
 // ---- independent reference -------------------------------------------------
-// One jump: piece (colour col, king?) standing on `from`, board `bd` has the mover's ORIGIN square
-// emptied and every captured ("dead") piece still in place. Returns the captured square or null.
-function legalJump(bd, col, king, from, to, dead) {
+// Rules (Robert, 2026-12-26): a jumped piece leaves the board at once, so nothing is "dead".
+// One jump: piece (colour col, king?) standing on `from`; board `bd` has the mover lifted off
+// and every piece jumped so far already removed. Returns the captured square or null.
+function legalJump(bd, col, king, from, to) {
   const dr = Math.sign(to.r - from.r), dc = Math.sign(to.c - from.c);
   if (Math.abs(to.r - from.r) !== Math.abs(to.c - from.c) || dr === 0) return null;
   if (!inB(to.r, to.c) || bd[to.r][to.c]) return null;
@@ -38,71 +39,69 @@ function legalJump(bd, col, king, from, to, dead) {
     const r = from.r + dr * k, c = from.c + dc * k, x = bd[r][c];
     if (!x) continue;
     if (found) return null;                      // two pieces in the way
-    if (x.color === col || dead.has(r + ',' + c)) return null;
+    if (x.color === col) return null;
     found = { r, c };
   }
   return found;
 }
-// all maximal capture sequences: [{path:[sq...], caps:[sq...]}]
+const without = (bd, sq) => { const b = clone(bd); b[sq.r][sq.c] = null; return b; };
+// all maximal capture sequences, any stopping square: [{path:[sq...], caps:[sq...]}]
 function refSequences(bd0, r0, c0) {
-  const p = bd0[r0][c0], bd = clone(bd0); bd[r0][c0] = null;
+  const p = bd0[r0][c0];
   const out = [];
-  (function rec(pos, dead, path, caps) {
+  (function rec(bd, pos, path, caps) {
     let any = false;
     for (const [dr, dc] of DIRS) for (let k = 2; k < 10; k++) {
       const to = { r: pos.r + dr * k, c: pos.c + dc * k };
       if (!inB(to.r, to.c)) break;
-      const cap = legalJump(bd, p.color, p.king, pos, to, dead);
+      const cap = legalJump(bd, p.color, p.king, pos, to);
       if (!cap) continue;
       any = true;
-      const d2 = new Set(dead); d2.add(cap.r + ',' + cap.c);
-      rec(to, d2, [...path, to], [...caps, cap]);
+      rec(without(bd, cap), to, [...path, to], [...caps, cap]);
     }
     if (!any && caps.length) out.push({ path, caps });
-  })({ r: r0, c: c0 }, new Set(), [], []);
+  })(without(bd0, { r: r0, c: c0 }), { r: r0, c: c0 }, [], []);
   return out;
 }
-// Same, under the house rule: behind one jumped piece a king may only stop on the squares
-// whose continuation captures the most. Returns [{path, caps}].
+// Same, under the house rule: behind one jumped piece a king may stop on any square from which
+// it can go on capturing; squares that end the move only when none goes on. Returns [{path, caps}].
 function ruleSequences(bd0, r0, c0) {
-  const p = bd0[r0][c0], bd = clone(bd0); bd[r0][c0] = null;
-  function rec(pos, dead) {
+  const p = bd0[r0][c0];
+  function rec(bd, pos) {
     const out = [];
     for (const [dr, dc] of DIRS) {
-      const opts = []; let best = 0;
+      const opts = []; let goesOn = false;
       for (let k = 2; k < 10; k++) {
         const to = { r: pos.r + dr * k, c: pos.c + dc * k };
         if (!inB(to.r, to.c)) break;
-        const cap = legalJump(bd, p.color, p.king, pos, to, dead);
+        const cap = legalJump(bd, p.color, p.king, pos, to);
         if (!cap) continue;
-        const d2 = new Set(dead); d2.add(cap.r + ',' + cap.c);
-        const sub = rec(to, d2);
-        const n = sub.reduce((m, s) => Math.max(m, s.caps.length), 0);
-        best = Math.max(best, n); opts.push({ to, cap, sub, n });
+        const sub = rec(without(bd, cap), to);
+        if (sub.length) goesOn = true;
+        opts.push({ to, cap, sub });
       }
       for (const o of opts) {
-        if (o.n < best) continue;
-        if (!o.sub.length) out.push({ path: [o.to], caps: [o.cap] });
+        if (!o.sub.length) { if (!goesOn) out.push({ path: [o.to], caps: [o.cap] }); }
         else for (const s of o.sub) out.push({ path: [o.to, ...s.path], caps: [o.cap, ...s.caps] });
       }
     }
     return out;
   }
-  return rec({ r: r0, c: c0 }, new Set());
+  return rec(without(bd0, { r: r0, c: c0 }), { r: r0, c: c0 });
 }
 const capKey = caps => caps.map(c => c.r + ',' + c.c).sort().join(' ');
 const moveKey = m => m.r + ',' + m.c + '|' + capKey(m.caps);
 
 // validate a displayed route (waypoints + caps in order) jump by jump
 function validateRoute(bd0, r0, c0, waypoints, caps) {
-  const p = bd0[r0][c0], bd = clone(bd0); bd[r0][c0] = null;
-  let pos = { r: r0, c: c0 }; const dead = new Set();
+  const p = bd0[r0][c0]; let bd = without(bd0, { r: r0, c: c0 });
+  let pos = { r: r0, c: c0 };
   if (waypoints.length !== caps.length) return `route has ${waypoints.length} hops but ${caps.length} captures`;
   for (let i = 0; i < waypoints.length; i++) {
-    const cap = legalJump(bd, p.color, p.king, pos, waypoints[i], dead);
+    const cap = legalJump(bd, p.color, p.king, pos, waypoints[i]);
     if (!cap) return `hop ${i + 1} (${pos.r},${pos.c})->(${waypoints[i].r},${waypoints[i].c}) is not a legal jump`;
     if (cap.r !== caps[i].r || cap.c !== caps[i].c) return `hop ${i + 1} jumps (${cap.r},${cap.c}) but removes (${caps[i].r},${caps[i].c})`;
-    dead.add(cap.r + ',' + cap.c); pos = waypoints[i];
+    bd = without(bd, cap); pos = waypoints[i];
   }
   return null;
 }
@@ -180,11 +179,10 @@ for (let t = 0; t < TRIALS; t++) {
     if (game.length) {
       const snap = clone(bd); let pos = { r, c }; const removed = []; const way = [];
       for (;;) {
-        const dead = new Set(removed.map(x => x.r + ',' + x.c));
-        const lands = G.getSingleCaptures(pos.r, pos.c, snap, dead);
+        const lands = G.getSingleCaptures(pos.r, pos.c, snap);
         if (!lands.length) break;
         const l = lands[Math.floor(rnd() * lands.length)];
-        removed.push({ r: l.capR, c: l.capC });
+        removed.push({ r: l.capR, c: l.capC }); snap[l.capR][l.capC] = null;
         snap[l.r][l.c] = snap[pos.r][pos.c]; snap[pos.r][pos.c] = null; pos = { r: l.r, c: l.c }; way.push(pos);
         stat.humanSteps++;
       }
