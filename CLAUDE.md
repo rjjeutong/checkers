@@ -155,7 +155,7 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 |---|---|---|
 | Difficulty | Easy / Medium / Strong / Unreal | AI mode only; takes effect next New Game. Starts on Unreal |
 | Sound Effects | On / Off | Immediate. Starts Off (Robert, 2026-12-14). Settings are not saved between visits |
-| Game Mode | vs Computer / vs Friend / Online | Takes effect next New Game |
+| Game Mode | vs Computer / vs Friend / Online | Takes effect next New Game, except Online: picking it closes Settings and opens the Create / Join screen at once (`setMode`; it asks "Play online?" first if a game is on the board). Robert, 2026-12-26 |
 
 ## Roadmap
 

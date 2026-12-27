@@ -339,7 +339,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
           Online<span class="opt-sub">play a friend</span>
         </button>
       </div>
-      <p class="set-note">Difficulty &amp; mode changes take effect on New Game.</p>
+      <p class="set-note">Difficulty and mode changes take effect on New Game. Online opens straight away.</p>
     </div>
 
     <button id="btn-done" onclick="closeSettings()">Done</button>
@@ -964,6 +964,14 @@ function setLevel(d,btn){
 function setMode(mode){
   pendingMode=mode;
   syncModeButtons();
+  // Online opens its Create / Join screen straight away (Robert, 2026-12-26: on his phone
+  // he picked Online, tapped Done and found nothing). A game on the board is asked about first.
+  if(mode==='online'&&gameMode!=='online'){
+    closeSettings();
+    if(!gameInProgress()){ newGame(); return; }
+    showBox({title:'Play online?',note:'The game on the board will be lost.',yes:'Play online',no:'Keep playing',
+      onYes:newGame, onNo:()=>{ pendingMode=gameMode; syncModeButtons(); }});
+  }
 }
 function syncModeButtons(){
   document.querySelectorAll('#mode-row .opt-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===pendingMode));
