@@ -204,3 +204,7 @@ python -m http.server 8080
 ```
 
 Then open the local URL on your phone.
+
+## Visitor and game counts (2026-12-27)
+
+`pghCount('draughts', key)` (the `<script id="stats">` block) adds 1 to `stats/draughts/<UTC day>/<key>` in the shared Firebase database, on the live site only: `start_ai|friend|online` at the player's first move (`countStart`), `ai<depth>_win|loss|draw`, `end_friend`, `end_online` in `declareWin` / `declareDraw`. Numbers show on the unlisted pocketgamehouse.com/stats.html. The Cloudflare Web Analytics line before `</body>` counts visitors (no cookies). The rule for `stats` is in the Ludo repo's `database.rules.json`.

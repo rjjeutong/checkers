@@ -470,6 +470,19 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   </div>
 </div>
 
+<script id="stats">
+/* Anonymous game counters (2026-12-27): adds 1 to stats/<game>/<UTC day>/<key> in the shared
+   Firebase database. Counts only, nothing about the visitor. Never throws, and only runs on the
+   live site (not on a local copy). The numbers are shown on the unlisted /stats.html page. */
+window.pghCount=function(game,key){
+  try{
+    if(!/(^|\.)pocketgamehouse\.com$/.test(location.hostname)) return;
+    var day=new Date().toISOString().slice(0,10), body={}; body[key]={'.sv':{increment:1}};
+    fetch('https://checkers-online-351e3-default-rtdb.firebaseio.com/stats/'+game+'/'+day+'.json',
+      {method:'PATCH',body:JSON.stringify(body),keepalive:true}).catch(function(){});
+  }catch(e){}
+};
+</script>
 <script id="i18n">
 /* ── French / English (Robert, 2026-12-26) ──────────────────────────────────────────
    The game's own code writes English. This layer shows it in French when the player
@@ -1417,7 +1430,10 @@ function aiAcceptsDraw(){
   return hk>0&&cn<=3&&noCaptureHalf>=10;
 }
 
+let statStart=false;                  // this game has been counted as started (see pghCount)
+function countStart(){ if(statStart) return; statStart=true; pghCount('draughts','start_'+gameMode); }
 function newGame(){
+  statStart=false;
   hideConfirm();
   if(onlineRoomRef) netLeave();       // tell the room before dropping it
   cleanupOnline();
@@ -1632,6 +1648,11 @@ function getAllMoves(col,bd){
 /* ── Declare win / draw ───────────────────────────────────── */
 function declareWin(winner){
   gameOver=true; setBoardGlow('');
+  if(statStart){                      // counted once per game, by a player who moved in it
+    statStart=false;
+    if(gameMode==='ai') pghCount('draughts','ai'+aiDepth+(winner==='w'?'_win':'_loss'));
+    else if(gameMode==='friend'||winner===onlineRole) pghCount('draughts','end_'+gameMode);
+  }
   if(gameMode==='online'){
     const iWin=winner===onlineRole;
     setStatus(iWin?'You win!':'You lose!',iWin?'game-over':'game-lose');
@@ -1652,6 +1673,11 @@ function declareWin(winner){
 
 function declareDraw(reason){
   gameOver=true; setBoardGlow('');
+  if(statStart){
+    statStart=false;
+    if(gameMode==='ai') pghCount('draughts','ai'+aiDepth+'_draw');
+    else if(gameMode==='friend'||origRole==='w') pghCount('draughts','end_'+gameMode);
+  }
   if(gameMode==='ai'){ draws++; updateStats(); }
   if(gameMode==='online'){ const br=document.getElementById('btn-rematch'); br.style.display=''; br.disabled=false; }
   setStatus(`Draw — ${reason}`,'draw'); sndDraw(); showOver('draw','Draw'); draw();
@@ -1817,7 +1843,7 @@ function commitSimpleMove(mv){
   slidePiece(piece,fromR,fromC,mv.r,mv.c,humanSlideMs(fromR,fromC,mv.r,mv.c),animRun,()=>{
     animating=false;
     const old=board.map(r=>r.map(x=>x?{...x}:null));
-    boardHistory.push({bd:old,t:turn}); updateUndo();
+    boardHistory.push({bd:old,t:turn}); updateUndo(); countStart();
     board=applyMove(fromR,fromC,mv,board);
     noCaptureHalf++;
     checkNewKings(old,board);
@@ -1827,7 +1853,7 @@ function commitSimpleMove(mv){
 }
 
 function startHumanCapture(){
-  boardHistory.push({bd:board.map(row=>row.map(x=>x?{...x}:null)),t:turn}); updateUndo();
+  boardHistory.push({bd:board.map(row=>row.map(x=>x?{...x}:null)),t:turn}); updateUndo(); countStart();
   midBoardSnap=board.map(row=>row.map(x=>x?{...x}:null));
   midStartPos={r:sel.r,c:sel.c}; midPiecePos={r:sel.r,c:sel.c}; midRemovedCaps=[]; midCapture=true; sel=null; highlights=[];
   refreshMidCaptureLands(); draw();
@@ -2805,5 +2831,7 @@ resize();
 try{ document.getElementById('ol-name-input').value=localStorage.getItem(NAME_STORE)||''; }catch(e){}
 if(!checkInviteLink()) checkRejoin();
 </script>
+<!-- Cloudflare Web Analytics: visitor counts for pocketgamehouse.com, no cookies (2026-12-27) -->
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "a88815cb8e8946b2825c038175680fea"}'></script>
 </body>
 </html>
