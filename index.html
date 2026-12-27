@@ -613,16 +613,26 @@ button.act:disabled { opacity: 0.3; cursor: default; }
       else if(n.__i18n) for(const a in n.__i18n){ const st=n.__i18n[a]; if(st.fr!=null&&n.getAttribute(a)===st.fr) n.setAttribute(a,st.en); st.fr=null; }
     }
   }
+  // whole blocks of marked-up text (dictionary: BLOCKS_FR), swapped as a piece
+  function doBlocks(){
+    if(typeof BLOCKS_FR==='undefined') return;
+    for(const g of BLOCKS_FR) document.querySelectorAll(g.sel).forEach((el,i)=>{
+      if(g.fr[i]==null) return;
+      if(el.__enHtml===undefined){ el.__enHtml=el.innerHTML; el.setAttribute('data-noi18n',''); }
+      el.innerHTML = lang==='fr' ? g.fr[i] : el.__enHtml;
+    });
+  }
   let titleEn=document.title;
   function doTitle(){ document.title = lang==='fr' ? TITLE_FR : titleEn; }
   function markButtons(){
-    document.querySelectorAll('[data-lang]').forEach(b=>b.classList.toggle('active',b.dataset.lang===lang));
+    document.querySelectorAll('[data-lang]').forEach(b=>{ const on=b.dataset.lang===lang; b.classList.toggle('active',on); b.classList.toggle('sel',on); });
   }
   function setLang(l){
     if(l!=='fr'&&l!=='en') return;
     const was=lang; lang=l;
     try{ localStorage.setItem(STORE,l); }catch(e){}
     document.documentElement.lang=l;
+    doBlocks();
     if(was==='fr'&&l==='en') toEnglish(document.body);
     if(l==='fr') walk(document.body);
     doTitle(); markButtons();
@@ -630,6 +640,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   }
   window.T=T; window.setLang=setLang; window.getLang=()=>lang; window.__i18nMiss=miss;
   document.documentElement.lang=lang;
+  doBlocks();
   walk(document.body); doTitle(); markButtons();
   new MutationObserver(list=>{
     for(const m of list){
