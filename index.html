@@ -414,6 +414,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
     <button class="act" onclick="openSettings()">&#9881; Settings</button>
     <button class="act" id="btn-undo" onclick="undoMove()" disabled>Undo</button>
     <button class="act" id="btn-draw" onclick="offerDraw()">Offer Draw</button>
+    <button class="act" id="btn-resign" onclick="askResign()" style="display:none">Resign</button>
     <button class="act" id="btn-new" onclick="askNewGame()">New Game</button>
     <button class="act" id="btn-rematch" onclick="requestRematch()" style="display:none">Rematch</button>
   </div>
@@ -1135,21 +1136,34 @@ function boxCover(){ if(boxCoverCloses) hideConfirm(); else boxNo(); }
 // Either player may offer a draw on their own turn instead of playing on (Robert,
 // 2026-12-26). vs Friend the other player accepts or declines; vs Computer the computer
 // decides (aiAcceptsDraw). After a refusal that player waits DRAW_WAIT of their own moves
-// before offering again. Not in online games yet.
+// before offering again. Online the offer goes through the room (see "Online: resign and draw").
 const DRAW_WAIT=6;
 let drawWait={w:0,b:0};
 function canOfferDraw(){
-  if(gameMode==='online'||gameOver||animating||aiThinking) return false;
+  if(gameOver||animating||aiThinking) return false;
+  if(gameMode==='online'&&(onlineStage!=='playing'||oppLeft||resyncing||turn!==onlineRole)) return false;
   if(gameMode==='ai'&&turn!=='w') return false;
   if(midCapture&&midRemovedCaps.length>0) return false;      // in the middle of a capture
   return true;
 }
 function offerDraw(){
+  if(gameMode==='online'&&!gameOver&&onlineStage==='playing'&&!oppLeft&&turn!==onlineRole){
+    showBox({title:'Not your turn',note:'You can offer a draw when it is your turn to move.',yes:'OK'});
+    return;
+  }
   if(!canOfferDraw()) return;
   const who=turn;
   if(drawWait[who]>0){
     const n=drawWait[who];
     showBox({title:'Not yet',note:'A draw was just refused. You can offer again in '+n+(n===1?' move.':' moves.'),yes:'OK'});
+    return;
+  }
+  if(gameMode==='online'){
+    if(myDrawOffer()){ showBox({title:'Draw offered',note:'Waiting for '+oppName()+' to answer. Making a move withdraws the offer.',yes:'OK'}); return; }
+    showBox({title:'Offer a draw?',note:oppName()+' can accept or decline. Making a move withdraws the offer.',yes:'Offer draw',no:'Keep playing',onYes:()=>{
+      if(!canOfferDraw()||!onlineRoomRef) return;
+      onlineRoomRef.child('draw').set({g:currentGameId,by:origRole,n:moveCount,ts:Date.now()});
+    }});
     return;
   }
   if(gameMode==='ai'){
@@ -1758,7 +1772,9 @@ function setStatus(t,cls){
 }
 function setBoardGlow(cls){ document.getElementById('board-wrap').className=cls||''; }
 function updateHud(){
-  const drawBtn=document.getElementById('btn-draw'); if(drawBtn) drawBtn.style.display=gameMode==='online'?'none':'';
+  const liveOnline=gameMode==='online'&&onlineStage==='playing'&&!oppLeft&&!gameOver;
+  const drawBtn=document.getElementById('btn-draw'); if(drawBtn) drawBtn.style.display=(gameMode==='online'&&!liveOnline)?'none':'';
+  const resBtn=document.getElementById('btn-resign'); if(resBtn) resBtn.style.display=liveOnline?'':'none';
   let wLabel=shownName('w'), bLabel=shownName('b');
   if(gameMode==='ai'){ wLabel+=' (you)'; bLabel+=' (AI)'; }
   if(gameMode==='online'){
@@ -2258,6 +2274,7 @@ function attachRoomListener(){
     }
     if(onlineStage!=='playing') return;
     updateOppPresence(d);
+    checkRoomEnd(); handleDrawOffer();
     const rm=d.rematch||{};
     if(gameOver&&rm[oppSlot()]&&!rm[mySlot()]){
       setStatus(oppName()+' wants a rematch — press Rematch to accept','your-turn');
@@ -2271,10 +2288,67 @@ function attachRoomListener(){
     // Both want a rematch: the host alone bumps the game id and clears the flags in one
     // atomic write; each client then starts the new game off the id change below.
     if(rm.w&&rm.b&&origRole==='w'&&d.game&&d.game.id===currentGameId){
-      onlineRoomRef.update({'game/id':currentGameId+1,rematch:null});
+      onlineRoomRef.update({'game/id':currentGameId+1,rematch:null,end:null,draw:null});
     }
     if(d.game&&d.game.id>currentGameId) doRematch(d.game.id);
   });
+}
+
+/* ── Online: resign and draw by agreement (Robert, 2026-12-26) ──
+   Both live in the room, keyed by game id, so a player who was away or reloads still gets
+   them:  end  = {g, kind:'draw'|'resign', by:<original seat>, ts}   the game is over
+          draw = {g, by, n, ts[, declined]}                           an offer waiting for an answer */
+let drawBoxTs=0, endRetry=null;
+const roomDraw=()=>{ const o=roomData&&roomData.draw; return (o&&o.g===currentGameId)?o:null; };
+const myDrawOffer=()=>{ const o=roomDraw(); return !!(o&&o.by===origRole&&!o.declined); };
+function askResign(){
+  if(gameMode!=='online'||onlineStage!=='playing'||oppLeft||gameOver||!onlineRoomRef) return;
+  showBox({title:'Resign this game?',note:oppName()+' wins. You both stay in the room and can play a rematch.',
+    yes:'Resign',no:'Keep playing',onYes:()=>{
+      if(gameOver||oppLeft||!onlineRoomRef) return;
+      onlineRoomRef.update({end:{g:currentGameId,kind:'resign',by:origRole,ts:TS()},draw:null});
+    }});
+}
+// The room says this game is over: apply it once the board is quiet.
+function checkRoomEnd(){
+  if(endRetry){ clearTimeout(endRetry); endRetry=null; }
+  const e=roomData&&roomData.end;
+  if(!e||e.g!==currentGameId||gameOver||oppLeft||onlineStage!=='playing') return;
+  if(resyncing||animating){ endRetry=setTimeout(checkRoomEnd,200); return; }
+  hideConfirm(); drawBoxTs=0; moveQueue=[];
+  resetHumanState(); greenSquares=[]; capLands=[];
+  if(e.kind==='draw'){ declareDraw('agreed'); }
+  else {
+    const loser=roleForGame(e.by,currentGameId);            // the colour the resigning seat plays in this game
+    declareWin(loser==='w'?'b':'w');
+    if(e.by===origRole) setStatus('You resigned',"game-lose");
+    else setStatus(oppName()+' resigned — you win!','game-over');
+  }
+  updateHud();
+}
+function handleDrawOffer(){
+  if(gameOver||oppLeft||onlineStage!=='playing') return;
+  const o=roomDraw();
+  if(!o){                                    // no offer (any more): take my question away
+    if(drawBoxTs){ drawBoxTs=0; hideConfirm(); showTurnStatus(); }
+    return;
+  }
+  if(o.by===origRole){
+    if(o.declined){
+      onlineRoomRef.child('draw').remove();
+      drawWait[onlineRole]=DRAW_WAIT;
+      showBox({title:'Draw declined',note:oppName()+' wants to play on.',yes:'OK'});
+      showTurnStatus();
+    } else setStatus('Draw offered — waiting for '+oppName()+'…','ai-turn');
+    return;
+  }
+  if(o.declined||drawBoxTs===o.ts) return;
+  drawBoxTs=o.ts;
+  showBox({title:oppName()+' offers a draw',note:'Do you accept?',yes:'Accept draw',no:'Decline',
+    onYes:()=>{ drawBoxTs=0; const c=roomDraw(); if(!c||c.ts!==o.ts||gameOver||!onlineRoomRef) return;
+      onlineRoomRef.update({end:{g:currentGameId,kind:'draw',by:o.by,ts:TS()},draw:null}); },
+    onNo:()=>{ drawBoxTs=0; const c=roomDraw(); if(!c||c.ts!==o.ts||!onlineRoomRef) return;
+      onlineRoomRef.child('draw/declined').set(true); }});
 }
 
 let rematchPrompted=false;
@@ -2293,7 +2367,7 @@ function startOnlineGame(resume){
 }
 
 function doRematch(newId){
-  currentGameId=newId; rematchPrompted=false; hideConfirm();
+  currentGameId=newId; rematchPrompted=false; hideConfirm(); drawBoxTs=0;
   onlineRole=roleForGame(origRole,newId);
   document.getElementById('btn-rematch').style.display='none';
   setupBoardFresh(); moveQueue=[];
@@ -2329,6 +2403,7 @@ function attachMoveListener(){
 
 function sendOnlineMove(fr,fc,move){
   if(!onlineMovesRef) return;
+  if(myDrawOffer()) onlineRoomRef.child('draw').remove();       // playing on withdraws my draw offer
   const ref=onlineMovesRef.push({
     role:onlineRole, n:moveCount, fr, fc,
     tr:move.r, tc:move.c,
@@ -2340,6 +2415,7 @@ function sendOnlineMove(fr,fc,move){
 
 function pumpMoves(){
   if(resyncing||animating||onlineStage!=='playing'||oppLeft) return;
+  if(gameOver&&roomData&&roomData.end&&roomData.end.g===currentGameId){ moveQueue=[]; return; }   // ended by resignation or agreement
   while(moveQueue.length){
     const mv=moveQueue.shift();
     if(appliedKeys.has(mv.k)) continue;
@@ -2404,6 +2480,7 @@ async function resyncFromLog(){
   }catch(e){ console.error('resync failed',e); }
   resyncing=false;
   if(!onlineMoveListener) attachMoveListener();
+  checkRoomEnd(); handleDrawOffer();
   pumpMoves();
 }
 
