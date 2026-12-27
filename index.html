@@ -304,6 +304,16 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   <div id="settings-panel">
     <h2 class="set-title">Settings</h2>
 
+    <div class="set-section">
+      <span class="set-label">Language</span>
+      <div class="opt-row" data-noi18n>
+        <button class="opt-btn" data-lang="en" onclick="setLang('en')">English</button>
+        <button class="opt-btn" data-lang="fr" onclick="setLang('fr')">Fran&ccedil;ais</button>
+      </div>
+    </div>
+
+    <hr class="set-divider">
+
     <div class="set-section" id="diff-section">
       <span class="set-label">Difficulty</span>
       <div class="opt-row" id="diff-row">
@@ -460,6 +470,176 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   </div>
 </div>
 
+<script id="i18n">
+/* ── French / English (Robert, 2026-12-26) ──────────────────────────────────────────
+   The game's own code writes English. This layer shows it in French when the player
+   chose French: it watches the page and swaps each piece of text as it appears, using
+   FR (whole phrases) and RX (phrases with a name or a number in them). A phrase with no
+   entry stays in English. The choice is shared by every page of the site
+   (localStorage 'pgh-lang'); with no choice yet, a phone set to French starts in French.
+   To add a phrase: put the English text, exactly as the code writes it, in FR or RX. */
+(function(){
+  'use strict';
+  const STORE='pgh-lang';
+  const TITLE_FR='Jeu de dames';
+  const COL={White:'Blancs',Black:'Noirs'};
+  // a name inside a sentence: the two colours and the default "Opponent" are words, anything else is a player's name
+  const nm=x=>COL[x]?'Les '+COL[x]:(x==='Opponent'?"L'adversaire":x);
+  const de=x=>COL[x]?'des '+COL[x]:(x==='Opponent'?"de l'adversaire":'de '+x);
+  const pl=x=>!!COL[x];                      // "les Blancs" takes a plural verb
+  const FR={
+    'Settings':'R\u00e9glages','Difficulty':'Difficult\u00e9','Easy':'Facile','Medium':'Moyen','Strong':'Fort','Unreal':'Irr\u00e9el',
+    'Sound Effects':'Effets sonores','On':'Oui','Off':'Non','Game Mode':'Mode de jeu','Language':'Langue',
+    'vs Computer':'Ordinateur','vs Friend':'Ami','pass & play':'m\u00eame t\u00e9l\u00e9phone','Online':'En ligne','play a friend':'\u00e0 distance',
+    'Difficulty and mode changes take effect on New Game. Online opens straight away.':"La difficult\u00e9 et le mode changent \u00e0 la prochaine partie. En ligne s'ouvre tout de suite.",
+    'Done':'Termin\u00e9','Online Game':'Partie en ligne','Play with a friend in real time.':'Jouez avec un ami en temps r\u00e9el.',
+    'No account needed.':'Aucun compte requis.','Create Game':'Cr\u00e9er une partie','Join Game':'Rejoindre une partie','Cancel':'Annuler',
+    "Enter your friend's 4-digit code:":'Entrez le code \u00e0 4 chiffres de votre ami :','Enter the 4-digit code.':'Entrez le code \u00e0 4 chiffres.',
+    'Join':'Rejoindre','Back':'Retour','Share this code with your friend:':'Partagez ce code avec votre ami :',
+    'Share invite link':"Partager le lien d'invitation",'Waiting for opponent\u2026':"En attente de l'adversaire\u2026",'Connecting\u2026':'Connexion\u2026',
+    'Your online game is still open.':'Votre partie en ligne est toujours ouverte.','Rejoin':'Reprendre','Forget it':'Oublier',
+    'Draughts':'Dames','\u2699 Settings':'\u2699 R\u00e9glages','Undo':'Annuler','Offer Draw':'Proposer nulle','Resign':'Abandonner','New Game':'Nouvelle partie',
+    'Rematch':'Revanche','Send':'Envoyer',
+    'Green = pieces you can move. Blue = where to land. When you must capture, tap a blue square.':"Vert = pions que vous pouvez jouer. Bleu = cases d'arriv\u00e9e. Si une prise est obligatoire, touchez une case bleue.",
+    'Game over':'Partie termin\u00e9e','Play again':'Rejouer','View board':'Voir le damier','Abandon game':'Abandonner la partie','Keep playing':'Continuer',
+    'Your name':'Votre nom','All games':'Tous les jeux','Message\u2026':'Message\u2026',
+    'W':'V','\u00b7 D':'\u00b7 N','\u00b7 L':'\u00b7 D',
+    'You win!':'Vous gagnez !','You lose!':'Vous perdez !','You lost':'Vous avez perdu','AI wins!':"L'ordinateur gagne !",'Draw':'Nulle',
+    'Next game you play White and move first.':'\u00c0 la prochaine partie, vous avez les Blancs et vous commencez.',
+    'Next game you play Black. The computer moves first.':"\u00c0 la prochaine partie, vous avez les Noirs. L'ordinateur commence.",
+    'Next game the colours switch.':'\u00c0 la prochaine partie, les couleurs changent.',
+    'Colours switch in the rematch.':'Les couleurs changent \u00e0 la revanche.',
+    'The computer wants to play on.':"L'ordinateur veut continuer.",'Draw declined':'Nulle refus\u00e9e','Draw offered':'Nulle propos\u00e9e',
+    'Go to the home page?':"Retour \u00e0 l'accueil ?",'Go home':'Accueil','Not yet':'Pas encore','Not your turn':"Ce n'est pas votre tour",
+    'You can offer a draw when it is your turn to move.':"Vous pouvez proposer la nulle quand c'est \u00e0 vous de jouer.",
+    'Offer a draw?':'Proposer la nulle ?','The computer decides whether to accept.':"L'ordinateur d\u00e9cide s'il accepte.",'Offer draw':'Proposer',
+    'Play again?':'Rejouer ?','Leave room':'Quitter le salon','Play online?':'Jouer en ligne ?','Play online':'Jouer en ligne',
+    'The game on the board will be lost.':'La partie en cours sera perdue.','Resign this game?':'Abandonner cette partie ?',
+    'You resigned':'Vous avez abandonn\u00e9','Do you accept?':'Acceptez-vous ?','Accept draw':'Accepter la nulle','Decline':'Refuser',
+    'Accept rematch':'Accepter la revanche','Not now':'Pas maintenant','Leave this game?':'Quitter cette partie ?',
+    'Abandon this game?':'Abandonner cette partie ?','Leave game':'Quitter la partie',
+    'The game stays open. Come back to this page to rejoin it.':'La partie reste ouverte. Revenez sur cette page pour la reprendre.',
+    'Catching up\u2026':'Mise \u00e0 jour\u2026',
+    'You are offline \u2014 reconnecting\u2026 your moves send when you are back':'Vous \u00eates hors ligne \u2014 reconnexion\u2026 vos coups partiront \u00e0 votre retour',
+    'Link copied. Paste it in a message to your friend.':'Lien copi\u00e9. Collez-le dans un message \u00e0 votre ami.',
+    'Creating room\u2026':'Cr\u00e9ation du salon\u2026','Could not get a free room code \u2014 please try again.':"Impossible d'obtenir un code libre \u2014 r\u00e9essayez.",
+    'Room not found or already closed.':'Salon introuvable ou d\u00e9j\u00e0 ferm\u00e9.','That room already has two players.':'Ce salon a d\u00e9j\u00e0 deux joueurs.',
+    'That room has not started yet.':"Cette partie n'a pas encore commenc\u00e9.",'The room was closed.':'Le salon a \u00e9t\u00e9 ferm\u00e9.',
+    'Could not reach the game server. Check your connection and try again.':'Serveur de jeu injoignable. V\u00e9rifiez votre connexion et r\u00e9essayez.',
+    'Join my game':'Rejoins ma partie','OK':'OK',
+  };
+  const WHY={'agreed':"d'un commun accord",'50-move rule':'r\u00e8gle des 50 coups','threefold repetition':'triple r\u00e9p\u00e9tition'};
+  const RX=[
+    [/^(White|Black)(?: \((.+)\))?: (\d+)$/, m=>COL[m[1]]+(m[2]?' ('+(m[2]==='you'?'vous':m[2]==='AI'?'ordi':nm(m[2]).replace(/^L'/,"l'"))+')':'')+' : '+m[3]],
+    [/^Your turn(?: \u2014 you are (White|Black))?( \u2014 must capture)?$/, m=>'\u00c0 vous'+(m[1]?' \u2014 vous avez les '+COL[m[1]]:'')+(m[2]?' \u2014 prise obligatoire':'')],
+    [/^(.+)'s turn(?: \u2014 you are (White|Black))?( \u2014 must capture)?$/, m=>'Au tour '+de(m[1])+(m[2]?' \u2014 vous avez les '+COL[m[2]]:'')+(m[3]?' \u2014 prise obligatoire':'')],
+    [/^AI is thinking(\.*)$/, m=>"L'ordinateur r\u00e9fl\u00e9chit"+m[1]],
+    [/^Draw \u2014 (.+)$/, m=>'Nulle \u2014 '+(WHY[m[1]]||m[1])],
+    [/^(.+) has been away a while \u2014 keep waiting, or press New Game to leave$/, m=>nm(m[1])+' est absent depuis un moment \u2014 attendez, ou touchez Nouvelle partie pour quitter'],
+    [/^(.+) is reconnecting\u2026$/, m=>nm(m[1])+' se reconnecte\u2026'],
+    [/^(.+) wants a rematch \u2014 press Rematch to accept$/, m=>nm(m[1])+' veut une revanche \u2014 touchez Revanche pour accepter'],
+    [/^(.+) wants a rematch$/, m=>nm(m[1])+' veut une revanche'],
+    [/^(.+) wins\. You both stay in the room and can play a rematch\.$/, m=>nm(m[1])+' gagne. Vous restez tous les deux dans le salon et pouvez jouer une revanche.'],
+    [/^(.+) wins!$/, m=>nm(m[1])+(pl(m[1])?' gagnent !':' gagne !')],
+    [/^(.+) resigned \u2014 you win!$/, m=>nm(m[1])+' a abandonn\u00e9 \u2014 vous gagnez !'],
+    [/^(.+) wants to play on\.$/, m=>nm(m[1])+' veut continuer.'],
+    [/^Draw offered \u2014 waiting for (.+)\u2026$/, m=>'Nulle propos\u00e9e \u2014 en attente '+de(m[1])+'\u2026'],
+    [/^(.+) offers a draw$/, m=>nm(m[1])+(pl(m[1])?' proposent la nulle':' propose la nulle')],
+    [/^(White|Black), do you accept\?$/, m=>COL[m[1]]+', acceptez-vous ?'],
+    [/^Waiting for (.+) to accept the rematch\u2026$/, m=>'En attente '+de(m[1])+' pour la revanche\u2026'],
+    [/^Waiting for (.+) to answer\. Making a move withdraws the offer\.$/, m=>'En attente de la r\u00e9ponse '+de(m[1])+'. Jouer un coup retire la proposition.'],
+    [/^(.+) can accept or decline\. Making a move withdraws the offer\.$/, m=>nm(m[1])+' peut accepter ou refuser. Jouer un coup retire la proposition.'],
+    [/^Rematch keeps you and (.+) in this room\. Leaving closes it for both of you\.$/, m=>'La revanche vous garde dans ce salon avec '+nm(m[1]).replace(/^L'/,"l'")+'. Quitter le ferme pour vous deux.'],
+    [/^The game ends for (.+) too\.$/, m=>'La partie se termine aussi pour '+nm(m[1]).replace(/^L'/,"l'")+'.'],
+    [/^(.+) left the game$/, m=>nm(m[1])+' a quitt\u00e9 la partie'],
+    [/^A draw was just refused\. You can offer again in (\d+) moves?\.$/, m=>"Une nulle vient d'\u00eatre refus\u00e9e. Vous pourrez en proposer une autre dans "+m[1]+(m[1]==='1'?' coup.':' coups.')],
+    [/^Join my game\. Room code (\d+):$/, m=>'Rejoins ma partie. Code du salon '+m[1]+' :'],
+    [/^You: (.*)$/, m=>'Vous : '+m[1]],
+  ];
+  let lang='en';
+  try{
+    const saved=localStorage.getItem(STORE);
+    if(saved==='fr'||saved==='en') lang=saved;
+    else if(/^fr/i.test(navigator.language||'')) lang='fr';
+  }catch(e){ if(/^fr/i.test(navigator.language||'')) lang='fr'; }
+  const miss=new Set();
+  function key(s){ return s.replace(/\s+/g,' ').trim(); }
+  function look(k){
+    if(Object.prototype.hasOwnProperty.call(FR,k)) return FR[k];
+    for(const pair of RX){ const m=pair[0].exec(k); if(m) return pair[1](m); }
+    return null;
+  }
+  // English text in, French out (or the same text when there is nothing for it)
+  function T(s){
+    if(lang!=='fr'||typeof s!=='string') return s;
+    const k=key(s); if(!k) return s;
+    const f=look(k);
+    if(f==null){ if(/[A-Za-z]{2}/.test(k)) miss.add(k); return s; }
+    return s.match(/^\s*/)[0]+f+s.match(/\s*$/)[0];
+  }
+  const ATTRS=['placeholder','title','aria-label'];
+  function skip(el){ return !el||!!(el.closest&&el.closest('script,style,[data-noi18n]')); }
+  function doText(n){
+    const cur=n.nodeValue;
+    if(n.__fr!==undefined&&cur===n.__fr) return;       // my own French, already in place
+    n.__en=cur; n.__fr=undefined;
+    if(lang!=='fr'||skip(n.parentElement)) return;
+    const f=T(cur);
+    if(f!==cur){ n.__fr=f; n.nodeValue=f; }
+  }
+  function doAttrs(el){
+    if(skip(el)) return;
+    for(const a of ATTRS){
+      if(!el.hasAttribute(a)) continue;
+      const cur=el.getAttribute(a), st=el.__i18n||(el.__i18n={});
+      if(st[a]&&st[a].fr===cur) continue;
+      st[a]={en:cur,fr:null};
+      if(lang!=='fr') continue;
+      const f=T(cur);
+      if(f!==cur){ st[a].fr=f; el.setAttribute(a,f); }
+    }
+  }
+  function walk(root){
+    if(root.nodeType===3){ doText(root); return; }
+    if(root.nodeType!==1) return;
+    doAttrs(root);
+    const tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+    let n; while((n=tw.nextNode())){ if(n.nodeType===3) doText(n); else doAttrs(n); }
+  }
+  function toEnglish(root){
+    const tw=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+    let n; while((n=tw.nextNode())){
+      if(n.nodeType===3){ if(n.__fr!==undefined&&n.nodeValue===n.__fr) n.nodeValue=n.__en; n.__fr=undefined; }
+      else if(n.__i18n) for(const a in n.__i18n){ const st=n.__i18n[a]; if(st.fr!=null&&n.getAttribute(a)===st.fr) n.setAttribute(a,st.en); st.fr=null; }
+    }
+  }
+  let titleEn=document.title;
+  function doTitle(){ document.title = lang==='fr' ? TITLE_FR : titleEn; }
+  function markButtons(){
+    document.querySelectorAll('[data-lang]').forEach(b=>b.classList.toggle('active',b.dataset.lang===lang));
+  }
+  function setLang(l){
+    if(l!=='fr'&&l!=='en') return;
+    const was=lang; lang=l;
+    try{ localStorage.setItem(STORE,l); }catch(e){}
+    document.documentElement.lang=l;
+    if(was==='fr'&&l==='en') toEnglish(document.body);
+    if(l==='fr') walk(document.body);
+    doTitle(); markButtons();
+    if(typeof window.onLangChange==='function'){ try{ window.onLangChange(l); }catch(e){} }
+  }
+  window.T=T; window.setLang=setLang; window.getLang=()=>lang; window.__i18nMiss=miss;
+  document.documentElement.lang=lang;
+  walk(document.body); doTitle(); markButtons();
+  new MutationObserver(list=>{
+    for(const m of list){
+      if(m.type==='characterData') doText(m.target);
+      else if(m.type==='attributes') doAttrs(m.target);
+      else m.addedNodes.forEach(walk);
+    }
+  }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:ATTRS});
+})();
+</script>
 <script>
 /* ── Web Worker ───────────────────────────────────────────── */
 const WORKER_SRC = `
@@ -2093,7 +2273,7 @@ async function shareInvite(){
   if(!roomCode) return;
   const url=inviteUrl(roomCode), note=document.getElementById('ol-share-note');
   try{
-    if(navigator.share){ await navigator.share({title:'Join my game',text:'Join my game. Room code '+roomCode+':',url}); return; }
+    if(navigator.share){ await navigator.share({title:T('Join my game'),text:T('Join my game. Room code '+roomCode+':'),url}); return; }
   }catch(e){ if(e&&e.name==='AbortError') return; }
   try{ await navigator.clipboard.writeText(url); note.textContent='Link copied. Paste it in a message to your friend.'; }
   catch(e){ note.textContent=url; }

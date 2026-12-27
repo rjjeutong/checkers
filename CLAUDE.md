@@ -149,6 +149,21 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
 - Home button (`#home-link` in `#title-row`, `goHome`; Robert, 2026-12-26): a small house beside the title, linking to `../` (the games home page). With a game in progress it asks first; an online room is left open so the player can come back and rejoin.
 - Colours alternate between local games (`swapped`): after a finished game the next one has the colours switched, and the side shown as White moves first, so the starter alternates too. Inside the code the bottom player is always `'w'` and the computer always `'b'`; `shownColor` / `shownName` flip only what is painted and named, and `newGame` sets `turn='b'` (the computer opens via `scheduleAi`). New Game pressed mid-game keeps the colours; changing mode resets them. Online games already alternate by game id.
 
+## French / English
+
+Robert asked for a French toggle on 2026-12-26 (home page, Draughts and Ludo). The game's code
+writes English only. The `<script id="i18n">` block just before the main script turns it into
+French on screen: a MutationObserver swaps every text node, `placeholder`, `title` and
+`aria-label` as it appears, from `FR` (whole phrases) and `RX` (phrases holding a name or a
+number). A phrase with no entry stays in English, so **every new piece of player-facing text
+needs a line in `FR` or `RX`**, written exactly as the code produces it. `window.__i18nMiss`
+lists English phrases seen in French mode with no entry (check it in the console after
+walking through a change). `T(str)` translates a string that never reaches the page (the
+share sheet text). Do not read text back from the page to make a decision: it may be French.
+The choice is `localStorage` `pgh-lang`, shared with the home page and Ludo; with none saved, a
+browser set to French starts in French. Settings has a Language row (`setLang`).
+Colours are "Blancs" / "Noirs"; the game is "Dames" in the heading, "Jeu de dames" in the tab.
+
 ## Settings (in-game modal)
 
 | Setting | Values | Notes |
