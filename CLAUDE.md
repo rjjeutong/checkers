@@ -1,6 +1,6 @@
 # Checkers
 
-A single-file browser-based 10×10 International Checkers game with AI opponent, local multiplayer, and online play.
+Shown to players as **Draughts** (page title and heading, Robert 2026-12-26; the folder, repo and address keep the name checkers). A single-file browser-based 10×10 International Checkers game with AI opponent, local multiplayer, and online play.
 
 ## Live deployment
 
