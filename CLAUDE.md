@@ -5,7 +5,7 @@ A single-file browser-based 10×10 International Checkers game with AI opponent,
 ## Live deployment
 
 - **GitHub repo:** https://github.com/rjjeutong/checkers
-- **GitHub Pages (live):** https://rjjeutong.github.io/checkers/
+- **Live:** https://pocketgamehouse.com/checkers/ (still GitHub Pages; the domain was attached to the `rjjeutong.github.io` home page repo on 2026-12-26, so every game sits under it and the old `rjjeutong.github.io/checkers/` link forwards). Domain registered and DNS at Cloudflare (four A records to GitHub, `www` CNAME, DNS only).
 - Branch: `master` · root folder · deployed via GitHub Pages (repo must stay public)
 
 ## Project structure
