@@ -49,6 +49,16 @@ h1 {
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 2px 2px rgba(0,0,0,0.65));
 }
+/* home button: back to the page that lists all the games */
+#title-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 6px; }
+#title-row h1 { margin-bottom: 0; }
+#home-link {
+  flex: none; width: 30px; height: 30px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; color: var(--brass);
+  border: 1px solid var(--brass-deep); background: rgba(0,0,0,0.35); text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+#home-link:active { transform: scale(0.94); }
 #hud { display: flex; flex-direction: column; gap: 5px; margin-bottom: 5px; font-size: 13.5px; color: var(--text); align-items: center; }
 .hud-row { display: flex; align-items: center; gap: 10px; }
 .hud-row > span:first-child { min-width: 112px; text-align: right; white-space: nowrap; }
@@ -272,6 +282,8 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   body { flex-direction: row; align-items: flex-start; justify-content: center; padding: 6px; gap: 12px; flex-wrap: nowrap; }
   #sidebar { display: flex; flex-direction: column; align-items: center; width: 170px; flex-shrink: 0; padding-top: 4px; }
   h1 { font-size: 15px; letter-spacing: 5px; text-indent: 5px; }
+  #title-row { flex-direction: column; gap: 3px; }
+  #home-link { width: 26px; height: 26px; }
   #controls { flex-direction: column; align-items: stretch; }
   #info { max-width: 160px; font-size: 10px; }
   .hud-row { flex-direction: column; gap: 2px; }
@@ -403,7 +415,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
 
 <!-- ── Main UI ───────────────────────────────────────────── -->
 <div id="sidebar">
-  <h1>Draughts</h1>
+  <div id="title-row"><a id="home-link" href="../" title="All games" aria-label="All games" onclick="return goHome()"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11.2 12 4l9 7.2M5.5 9.6V20h4.6v-5.4h3.8V20h4.6V9.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a><h1>Draughts</h1></div>
   <div id="hud">
     <div class="hud-row"><span id="sc-b">Black (AI): 20</span><span class="tray" id="tr-b"></span></div>
     <div class="hud-row"><span id="sc-w">White (you): 20</span><span class="tray" id="tr-w"></span></div>
@@ -1113,6 +1125,16 @@ function askNewGame(){
   showBox({title:online?'Leave this game?':'Abandon this game?',
     note:online?'The game ends for '+oppName()+' too.':'The game on the board will be lost.',
     yes:online?'Leave game':'Abandon game', no:'Keep playing', onYes:newGame});
+}
+// The home button (Robert, 2026-12-26). With a game under way it asks first. An online room
+// is left open: the player can come back and rejoin it.
+function goHome(){
+  if(!gameInProgress()) return true;                       // follow the link
+  const online=gameMode==='online';
+  showBox({title:'Go to the home page?',
+    note:online?'The game stays open. Come back to this page to rejoin it.':'The game on the board will be lost.',
+    yes:'Go home', no:'Keep playing', onYes:()=>{ location.href='../'; }});
+  return false;
 }
 // The question box over the board (#confirm): a title, a line of text, a main button and an
 // optional second choice. A tap on the dark cover counts as the second choice.
