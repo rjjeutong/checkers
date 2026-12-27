@@ -111,6 +111,19 @@ Undo in AI mode always resets `turn` to `'w'`; in friend mode it restores the sa
   `game/id` and clears the flags in one `update()`; both clients react to the id change
   (`doRematch(newId)`). Roles alternate by game-id parity so the first-move advantage switches.
 - **Chat:** message box appears in sidebar during online games; syncs in real time via Firebase.
+- **Names** (Robert, 2026-12-26): a name box on the online Create/Join screens (`ol-name-input`,
+  16 characters, remembered in `localStorage` `checkers-name`), stored in the room at
+  `names/{w|b}` by original seat. `oppName()` feeds the HUD ("Black (Ben)"), the turn status,
+  the presence and rematch messages and the chat labels; a player with no name is "Opponent".
+- **Invite link:** the waiting screen has "Share invite link" (`shareInvite`: the phone's share
+  sheet, else copy to clipboard, else the link as text). The link is the game's address with
+  `?room=1234`; on load `checkInviteLink()` opens the Join screen with the code filled in.
+- **Own connection:** `noteSelfConn` (from the `.info/connected` watcher) shows "You are
+  offline, reconnecting" in the status line after 2.5 s without a connection; moves made
+  meanwhile are sent by Firebase when the connection is back.
+- **After a finished online game** New Game no longer closes the room on one tap: it asks
+  "Play again?" with Rematch / Leave room. The player who did not ask for the rematch gets a
+  box, "<name> wants a rematch", once per game (`rematchPrompted`).
 - **Settings:** the mode picked in Settings is `pendingMode` and only becomes `gameMode` on New
   Game (switching modes mid-game used to corrupt the turn flow). Cancel on the online overlay
   with no room joined falls back to the last local mode with a fresh board.

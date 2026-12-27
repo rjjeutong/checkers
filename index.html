@@ -230,6 +230,14 @@ button.act:disabled { opacity: 0.3; cursor: default; }
 }
 #ol-code-input:focus { border-color: var(--brass); box-shadow: 0 0 0 3px rgba(201,160,90,0.18); }
 .ol-note { color: var(--text); font-size: 12.5px; margin: 8px 0 16px; line-height: 1.6; }
+#ol-name-input {
+  width: 200px; max-width: 100%; font-size: 16px; text-align: center;
+  background: var(--ink); border: 1px solid var(--panel-edge); border-radius: 8px;
+  color: var(--brass-bright); font-family: inherit; padding: 9px; outline: none;
+  display: block; margin: 0 auto 4px;
+}
+#ol-name-input:focus { border-color: var(--brass); box-shadow: 0 0 0 3px rgba(201,160,90,0.18); }
+#ol-share-note { word-break: break-all; }
 .ol-code-small { font-family: 'Cinzel', Georgia, serif; font-size: 26px; letter-spacing: 8px; color: var(--brass); margin: 4px 0 12px; }
 .ol-err  { color: #e88080; font-size: 12px; margin: 8px 0; }
 .ol-btn-row { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
@@ -331,6 +339,11 @@ button.act:disabled { opacity: 0.3; cursor: default; }
   <div id="online-panel">
     <h2 class="set-title">Online Game</h2>
 
+    <!-- Your name: shown on the pick and join screens, remembered on this device -->
+    <div id="ol-name-row">
+      <input id="ol-name-input" maxlength="16" placeholder="Your name" autocomplete="off" autocapitalize="words">
+    </div>
+
     <!-- Screen 1: pick create or join -->
     <div id="ol-pick">
       <p class="ol-note">Play with a friend in real time.<br>No account needed.</p>
@@ -347,7 +360,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
     <div id="ol-join" style="display:none">
       <p class="ol-note">Enter your friend's 4-digit code:</p>
       <input id="ol-code-input" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="0000">
-      <div id="ol-join-err" class="ol-err" style="display:none">Room not found or already started.</div>
+      <div id="ol-join-err" class="ol-err" style="display:none">Enter the 4-digit code.</div>
       <div class="ol-btn-row">
         <button class="act" onclick="onlineJoin()">Join</button>
         <button class="act" onclick="olShowScreen('pick')">Back</button>
@@ -358,6 +371,10 @@ button.act:disabled { opacity: 0.3; cursor: default; }
     <div id="ol-waiting" style="display:none">
       <p class="ol-note">Share this code with your friend:</p>
       <div id="ol-code-display">----</div>
+      <div class="ol-btn-row">
+        <button class="act" onclick="shareInvite()">Share invite link</button>
+      </div>
+      <p class="ol-note" id="ol-share-note" style="display:none;margin:8px 0 0"></p>
       <p class="ol-note" style="margin-top:8px">Waiting for opponent…</p>
       <div class="ol-btn-row">
         <button class="act" onclick="cancelOnline()">Cancel</button>
@@ -420,7 +437,7 @@ button.act:disabled { opacity: 0.3; cursor: default; }
       <button id="over-view" onclick="hideOver()">View board</button>
     </div>
   </div>
-  <div id="confirm" style="display:none" role="dialog" onclick="if(event.target===this)boxNo()">
+  <div id="confirm" style="display:none" role="dialog" onclick="if(event.target===this)boxCover()">
     <div id="confirm-card">
       <div id="confirm-title"></div>
       <div id="confirm-note"></div>
@@ -1081,16 +1098,26 @@ function gameInProgress(){
   return boardHistory.length>0;
 }
 function askNewGame(){
+  if(gameMode==='online'&&onlineStage==='playing'&&!oppLeft&&gameOver){
+    // a finished online game: New Game used to close the room without a word. Rematch
+    // keeps both players together; leaving is still there, but it has to be chosen.
+    showBox({title:'Play again?',
+      note:'Rematch keeps you and '+oppName()+' in this room. Leaving closes it for both of you.',
+      yes:'Rematch', no:'Leave room', coverCloses:true,
+      onYes:()=>{ hideOver(); requestRematch(); }, onNo:newGame});
+    return;
+  }
   if(!gameInProgress()){ newGame(); return; }
   const online=gameMode==='online';
   showBox({title:online?'Leave this game?':'Abandon this game?',
-    note:online?'The game ends for your opponent too.':'The game on the board will be lost.',
+    note:online?'The game ends for '+oppName()+' too.':'The game on the board will be lost.',
     yes:online?'Leave game':'Abandon game', no:'Keep playing', onYes:newGame});
 }
 // The question box over the board (#confirm): a title, a line of text, a main button and an
 // optional second choice. A tap on the dark cover counts as the second choice.
-let boxOnYes=null, boxOnNo=null;
+let boxOnYes=null, boxOnNo=null, boxCoverCloses=false;
 function showBox(o){
+  boxCoverCloses=!!o.coverCloses;
   document.getElementById('confirm-title').textContent=o.title;
   document.getElementById('confirm-note').textContent=o.note||'';
   document.getElementById('confirm-yes').textContent=o.yes;
@@ -1102,6 +1129,7 @@ function showBox(o){
 function hideConfirm(){ const el=document.getElementById('confirm'); if(el) el.style.display='none'; boxOnYes=null; boxOnNo=null; }
 function boxYes(){ const fn=boxOnYes; hideConfirm(); if(fn) fn(); }
 function boxNo(){ const fn=boxOnNo; hideConfirm(); if(fn) fn(); }
+function boxCover(){ if(boxCoverCloses) hideConfirm(); else boxNo(); }
 
 /* ── Draw offer ───────────────────────────────────────────── */
 // Either player may offer a draw on their own turn instead of playing on (Robert,
@@ -1623,7 +1651,7 @@ function finishHumanTurn(){
     draw(); setStatus('AI is thinking','ai-turn'); startThinking(); scheduleAi();
   } else if(gameMode==='online'){
     if(getAllMoves(turn,board).length===0){ declareWin(justMoved); return; }
-    setStatus("Opponent's turn",'ai-turn'); greenSquares=[]; capLands=[]; draw();
+    setStatus(oppName()+"'s turn",'ai-turn'); greenSquares=[]; capLands=[]; draw();
   } else {
     setupFriendTurn();
   }
@@ -1724,8 +1752,9 @@ let lastStatus={t:'',cls:''};
 function setStatus(t,cls){
   lastStatus={t,cls};
   const el=document.getElementById('status'); el.textContent=t; el.className=cls||'';
-  // an offline opponent overrides the turn text until they are back
-  if(gameMode==='online'&&!oppOnline&&!gameOver) showPresenceStatus();
+  // my own lost connection, then an offline opponent, override the turn text
+  if(gameMode==='online'&&!selfOnline&&!gameOver) showSelfOffline();
+  else if(gameMode==='online'&&!oppOnline&&!gameOver) showPresenceStatus();
 }
 function setBoardGlow(cls){ document.getElementById('board-wrap').className=cls||''; }
 function updateHud(){
@@ -1733,8 +1762,8 @@ function updateHud(){
   let wLabel=shownName('w'), bLabel=shownName('b');
   if(gameMode==='ai'){ wLabel+=' (you)'; bLabel+=' (AI)'; }
   if(gameMode==='online'){
-    wLabel=onlineRole==='w'?'White (you)':'White';
-    bLabel=onlineRole==='b'?'Black (you)':'Black';
+    wLabel=onlineRole==='w'?'White (you)':'White ('+oppName()+')';
+    bLabel=onlineRole==='b'?'Black (you)':'Black ('+oppName()+')';
   }
   // Count what the eye sees: a piece jumped earlier in a chain that is still being played
   // is already off the board on screen, so it is already off the tray too.
@@ -1977,6 +2006,7 @@ function openOnlineOverlay(){ olShowScreen('pick'); document.getElementById('onl
 function closeOnlineOverlay(){ document.getElementById('online-overlay').classList.remove('open'); }
 function olShowScreen(name){
   ['pick','join','waiting','msg','rejoin'].forEach(s=>document.getElementById('ol-'+s).style.display=s===name?'':'none');
+  document.getElementById('ol-name-row').style.display=(name==='pick'||name==='join')?'':'none';
 }
 function olShowMsg(txt,showOk=false){
   olShowScreen('msg');
@@ -1985,11 +2015,56 @@ function olShowMsg(txt,showOk=false){
 }
 function showWaiting(code){
   document.getElementById('ol-code-display').textContent=code;
+  document.getElementById('ol-share-note').style.display='none';
   olShowScreen('waiting');
   document.getElementById('online-overlay').classList.add('open');
 }
 
 const mySlot=()=>origRole, oppSlot=()=>origRole==='w'?'b':'w';
+
+/* Player names (Robert, 2026-12-26): typed on the online screen, at most 16 characters,
+   remembered on this device, kept in the room under names/<seat>. A player who types
+   nothing is called "Opponent" on the other side. */
+const NAME_STORE='checkers-name';
+function myName(){
+  const n=(document.getElementById('ol-name-input').value||'').trim().slice(0,16);
+  try{ localStorage.setItem(NAME_STORE,n); }catch(e){}
+  return n;
+}
+function oppName(){
+  const n=roomData&&roomData.names&&origRole&&roomData.names[oppSlot()];
+  return (typeof n==='string'&&n.trim())?n.trim().slice(0,16):'Opponent';
+}
+function writeMyName(){
+  if(!onlineRoomRef||!origRole) return;
+  const n=myName(); if(n) onlineRoomRef.child('names/'+origRole).set(n).catch(()=>{});
+}
+
+/* Invite link: the host shares a link that opens the game on the Join screen with the
+   code already typed. */
+function inviteUrl(code){ return location.origin+location.pathname+'?room='+code; }
+async function shareInvite(){
+  if(!roomCode) return;
+  const url=inviteUrl(roomCode), note=document.getElementById('ol-share-note');
+  try{
+    if(navigator.share){ await navigator.share({title:'Join my game',text:'Join my game. Room code '+roomCode+':',url}); return; }
+  }catch(e){ if(e&&e.name==='AbortError') return; }
+  try{ await navigator.clipboard.writeText(url); note.textContent='Link copied. Paste it in a message to your friend.'; }
+  catch(e){ note.textContent=url; }
+  note.style.display='';
+}
+// On load: ?room=1234 opens the Join screen with the code filled in. Returns true when it did.
+function checkInviteLink(){
+  let code=null;
+  try{ code=new URLSearchParams(location.search).get('room'); }catch(e){}
+  if(!code||!/^\d{4}$/.test(code)) return false;
+  try{ history.replaceState(null,'',location.pathname); }catch(e){}
+  const st=storedRoom(); if(st&&st.code===code) return false;     // my own room: the rejoin screen handles it
+  openOnlineOverlay(); olShowScreen('join');
+  document.getElementById('ol-code-input').value=code;
+  document.getElementById('ol-join-err').style.display='none';
+  return true;
+}
 // Roles alternate each game: odd ids use the original assignment, even ids swap.
 const roleForGame=(orig,id)=>(id%2===1)?orig:(orig==='w'?'b':'w');
 
@@ -2007,7 +2082,8 @@ async function onlineCreate(){
   olShowMsg('Creating room…');
   try{
     const uid=await _signIn();
-    const data={whiteUid:uid,blackUid:null,status:'waiting',createdAt:Date.now(),game:{id:1}};
+    const name=myName();
+    const data={whiteUid:uid,blackUid:null,status:'waiting',createdAt:Date.now(),game:{id:1},names:name?{w:name}:null};
     // pick the code atomically: never overwrite a room that is still in use
     let code=null, ref=null;
     for(let tries=0;tries<8&&code==null;tries++){
@@ -2041,6 +2117,7 @@ async function onlineJoin(){
     if(!d||d.status==='abandoned'){ olShowMsg('Room not found or already closed.',true); return; }
     if(d.whiteUid===uid||d.blackUid===uid){       // it is my own room — go back in
       enterRoom(ref,code,d.whiteUid===uid?'w':'b',(d.game&&d.game.id)||1);
+      writeMyName();
       if(d.status==='waiting'&&origRole==='w'){ onlineStage='waiting'; attachRoomListener(); showWaiting(code); }
       else startOnlineGame(true);
       return;
@@ -2049,7 +2126,8 @@ async function onlineJoin(){
     // claim the Black seat atomically — two friends joining at once used to both get it
     const res=await ref.child('blackUid').transaction(cur=>(cur===null||cur===uid)?uid:undefined);
     if(!res.committed||res.snapshot.val()!==uid){ olShowMsg('That room already has two players.',true); return; }
-    await ref.update({status:'playing'});
+    const name=myName();
+    await ref.update({status:'playing','names/b':name||null});
     enterRoom(ref,code,'b',1);
     startOnlineGame(false);
   }catch(e){ olShowMsg('Error: '+e.message,true); }
@@ -2088,6 +2166,7 @@ function rejoinGame(){
   const {ref,code,d,uid}=rejoinData; rejoinData=null;
   cleanupOnline();
   enterRoom(ref,code,d.whiteUid===uid?'w':'b',(d.game&&d.game.id)||1);
+  writeMyName();
   if(d.status==='waiting'&&origRole==='w'){ onlineStage='waiting'; attachRoomListener(); showWaiting(code); return; }
   if(d.status==='waiting'){ forgetRoom(); cleanupOnline(); olShowMsg('That room has not started yet.',true); return; }
   startOnlineGame(true);
@@ -2101,11 +2180,31 @@ function forgetRejoin(){ rejoinData=null; forgetRoom(); closeOnlineOverlay(); }
 // Firebase delivers as soon as the connection is back. Only a deliberate leave
 // (New Game / Cancel) marks the room abandoned.
 let connRef=null, connListener=null, oppOnline=true, oppOfflineSince=0, oppGraceTimer=null;
+// My own connection. Without this a player whose wifi dropped saw nothing: the move showed
+// on their board, never reached the other side, and they waited on "Opponent's turn".
+// Firebase keeps the move and sends it when the connection is back.
+let selfOnline=true, selfOffTimer=null;
+function noteSelfConn(on){
+  if(on){
+    if(selfOffTimer){ clearTimeout(selfOffTimer); selfOffTimer=null; }
+    if(!selfOnline){ selfOnline=true; setStatus(lastStatus.t,lastStatus.cls); }
+    return;
+  }
+  if(selfOffTimer||!selfOnline) return;
+  selfOffTimer=setTimeout(()=>{ selfOffTimer=null; selfOnline=false; showSelfOffline(); },2500);   // ignore a blink
+}
+function showSelfOffline(){
+  if(selfOnline||gameMode!=='online'||onlineStage!=='playing'||gameOver) return;
+  const el=document.getElementById('status');
+  el.textContent='You are offline — reconnecting… your moves send when you are back';
+  el.className='game-lose';
+}
 const PRESENCE_GRACE_MS=90000;
 function armPresence(){
   disarmPresence();
   connRef=_fbDb.ref('.info/connected');
   connListener=connRef.on('value',s=>{
+    noteSelfConn(s.val()===true);
     if(s.val()!==true||!onlineRoomRef||!origRole) return;
     const pr=onlineRoomRef.child('presence/'+origRole);
     pr.onDisconnect().set({on:false,ts:TS()}).then(()=>pr.set({on:true,ts:TS()})).catch(()=>{});
@@ -2115,6 +2214,8 @@ function disarmPresence(){
   if(connRef&&connListener) connRef.off('value',connListener);
   connRef=null; connListener=null;
   if(oppGraceTimer){ clearTimeout(oppGraceTimer); oppGraceTimer=null; }
+  if(selfOffTimer){ clearTimeout(selfOffTimer); selfOffTimer=null; }
+  selfOnline=true;
 }
 function updateOppPresence(d){
   if(onlineStage!=='playing') return;
@@ -2135,7 +2236,7 @@ function showPresenceStatus(){
   if(oppOnline||gameOver||onlineStage!=='playing') return;
   const long=Date.now()-oppOfflineSince>=PRESENCE_GRACE_MS;
   const el=document.getElementById('status');
-  el.textContent=long?'Opponent has been away a while — keep waiting, or press New Game to leave':'Opponent reconnecting…';
+  el.textContent=long?oppName()+' has been away a while — keep waiting, or press New Game to leave':oppName()+' is reconnecting…';
   el.className='ai-turn';
 }
 
@@ -2145,7 +2246,11 @@ function attachRoomListener(){
   onlineRoomListener=onlineRoomRef.on('value',snap=>{
     const d=snap.val();
     if(!d){ opponentLeft(); return; }
+    const hadNames=JSON.stringify((roomData&&roomData.names)||null);
     roomData=d;
+    if(onlineStage==='playing'&&JSON.stringify(d.names||null)!==hadNames){   // a name arrived or changed
+      updateHud(); if(!gameOver&&!resyncing) showTurnStatus();
+    }
     if(d.status==='abandoned'){ opponentLeft(); return; }
     if(onlineStage==='waiting'){
       if(d.status==='playing'&&d.blackUid) startOnlineGame(false);
@@ -2155,8 +2260,13 @@ function attachRoomListener(){
     updateOppPresence(d);
     const rm=d.rematch||{};
     if(gameOver&&rm[oppSlot()]&&!rm[mySlot()]){
-      setStatus('Opponent wants a rematch — press Rematch to accept','your-turn');
+      setStatus(oppName()+' wants a rematch — press Rematch to accept','your-turn');
       const br=document.getElementById('btn-rematch'); br.style.display=''; br.disabled=false;
+      if(!rematchPrompted){            // put the question in front of the player, once
+        rematchPrompted=true; hideOver();
+        showBox({title:oppName()+' wants a rematch',note:'Colours switch in the rematch.',
+          yes:'Accept rematch',no:'Not now',coverCloses:true,onYes:requestRematch});
+      }
     }
     // Both want a rematch: the host alone bumps the game id and clears the flags in one
     // atomic write; each client then starts the new game off the id change below.
@@ -2167,8 +2277,9 @@ function attachRoomListener(){
   });
 }
 
+let rematchPrompted=false;
 function startOnlineGame(resume){
-  closeOnlineOverlay();
+  closeOnlineOverlay(); rematchPrompted=false;
   onlineStage='playing';
   setupBoardFresh(); moveQueue=[];
   gameMode='online'; pendingMode='online'; syncModeButtons();
@@ -2182,7 +2293,7 @@ function startOnlineGame(resume){
 }
 
 function doRematch(newId){
-  currentGameId=newId;
+  currentGameId=newId; rematchPrompted=false; hideConfirm();
   onlineRole=roleForGame(origRole,newId);
   document.getElementById('btn-rematch').style.display='none';
   setupBoardFresh(); moveQueue=[];
@@ -2196,7 +2307,7 @@ function showTurnStatus(){
   const myTurn=turn===onlineRole;
   const myColor=onlineRole==='w'?'White':'Black';
   const hasMust=myTurn&&mustCaptureList(turn,board).length>0;
-  setStatus(myTurn?`Your turn — you are ${myColor}${hasMust?' — must capture':''}`:`Opponent's turn — you are ${myColor}`,
+  setStatus(myTurn?`Your turn — you are ${myColor}${hasMust?' — must capture':''}`:`${oppName()}'s turn — you are ${myColor}`,
             myTurn?'your-turn':'ai-turn');
   setBoardGlow(myTurn?'your-turn':'');
 }
@@ -2335,7 +2446,7 @@ function opponentLeft(){
   document.getElementById('btn-rematch').style.display='none';
   if(oppGraceTimer){ clearTimeout(oppGraceTimer); oppGraceTimer=null; }
   oppOnline=true;
-  setStatus('Opponent left the game','game-lose'); hideOver(); draw();
+  setStatus(oppName()+' left the game','game-lose'); hideOver(); draw();
 }
 
 function requestRematch(){
@@ -2343,7 +2454,7 @@ function requestRematch(){
   document.getElementById('btn-rematch').disabled=true;
   // status first: if the opponent already asked, the write below starts the new game
   // synchronously (Firebase raises local events inside set) and sets its own status
-  setStatus('Waiting for opponent to accept rematch…','ai-turn');
+  setStatus('Waiting for '+oppName()+' to accept the rematch…','ai-turn');
   onlineRoomRef.child('rematch/'+origRole).set(true);
 }
 
@@ -2368,7 +2479,7 @@ function appendChatMsg(mine,text){
   const msgs=document.getElementById('chat-msgs');
   const div=document.createElement('div');
   div.className=mine?'chat-me':'chat-opp';
-  div.textContent=(mine?'You: ':'Opp: ')+text;
+  div.textContent=(mine?'You: ':oppName()+': ')+text;
   msgs.appendChild(div); msgs.scrollTop=msgs.scrollHeight;
 }
 
@@ -2383,7 +2494,7 @@ function cleanupOnline(){
   onlineMoveListener=null; onlineRoomListener=null;
   onlineChatRef=null; onlineChatQuery=null; onlineChatListener=null;
   roomCode=null; onlineRole=null; currentGameId=0; origRole=null; onlineStage=null;
-  roomData=null; oppLeft=false; oppOnline=true; moveQueue=[]; resyncing=false;
+  roomData=null; oppLeft=false; oppOnline=true; moveQueue=[]; resyncing=false; rematchPrompted=false;
   if(hadRoom) forgetRoom();
   document.getElementById('btn-rematch').style.display='none';
   document.getElementById('chat-area').style.display='none';
@@ -2393,7 +2504,8 @@ function cleanupOnline(){
 window.addEventListener('resize',resize);
 newGame();   // must run before the first draw — draw() needs an initialized board
 resize();
-checkRejoin();
+try{ document.getElementById('ol-name-input').value=localStorage.getItem(NAME_STORE)||''; }catch(e){}
+if(!checkInviteLink()) checkRejoin();
 </script>
 </body>
 </html>
